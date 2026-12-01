@@ -5,6 +5,8 @@ import com.ordertracking.verification.dto.UpdateVerificationDocumentRequest;
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
 import com.ordertracking.verification.entity.VerificationApplication;
 import com.ordertracking.verification.entity.VerificationDocument;
+import com.ordertracking.verification.entity.PanVerificationRecord;
+import com.ordertracking.verification.entity.GstVerificationRecord;
 import com.ordertracking.verification.enums.DocumentStatus;
 import com.ordertracking.verification.enums.DocumentType;
 import com.ordertracking.verification.exception.DuplicateVerificationDocumentException;
@@ -13,6 +15,8 @@ import com.ordertracking.verification.exception.VerificationDocumentNotFoundExce
 import com.ordertracking.verification.mapper.VerificationMapper;
 import com.ordertracking.verification.repository.VerificationApplicationRepository;
 import com.ordertracking.verification.repository.VerificationDocumentRepository;
+import com.ordertracking.verification.repository.PanVerificationRecordRepository;
+import com.ordertracking.verification.repository.GstVerificationRecordRepository;
 import com.ordertracking.verification.service.DocumentStatusTransitionService;
 import com.ordertracking.verification.service.VerificationApplicationValidationService;
 import com.ordertracking.verification.service.VerificationDocumentService;
@@ -25,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +41,10 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
     private final VerificationApplicationRepository applicationRepository;
 
     private final VerificationDocumentRepository documentRepository;
+
+        private final PanVerificationRecordRepository panVerificationRecordRepository;
+
+        private final GstVerificationRecordRepository gstVerificationRecordRepository;
 
     private final VerificationMapper verificationMapper;
 
@@ -160,7 +170,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
                             );
                         });
 
-        return verificationMapper.toVerificationDocumentResponse(document);
+        return toResponse(document);
     }
 
     /**
@@ -203,7 +213,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
 
         return documents
                 .stream()
-                .map(verificationMapper::toVerificationDocumentResponse)
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -302,6 +312,9 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             VerificationDocument saved =
                     documentRepository.save(existingDocument);
 
+            panVerificationRecordRepository.deleteById(documentId);
+            gstVerificationRecordRepository.deleteById(documentId);
+
             /*
              * Database update succeeded.
              *
@@ -375,6 +388,58 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             );
         }
     }
+
+
+
+    private VerificationDocumentResponse toResponse(VerificationDocument document) {
+
+        if (document.getDocumentType() == DocumentType.PAN) {
+            return panVerificationRecordRepository.findById(document.getDocumentId())
+                    .map(record -> verificationMapper.toVerificationDocumentResponse(
+                            document,
+                            toExtractedData(record)
+                    ))
+                    .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
+        }
+
+        if (document.getDocumentType() == DocumentType.GST) {
+            return gstVerificationRecordRepository.findById(document.getDocumentId())
+                    .map(record -> verificationMapper.toVerificationDocumentResponse(
+                            document,
+                            toGstExtractedData(record)
+                    ))
+                    .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
+        }
+
+        return verificationMapper.toVerificationDocumentResponse(document);
+    }
+
+    private Map<String, Object> toGstExtractedData(GstVerificationRecord record) {
+
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "gstNumber", record.getExtractedGstNumber());
+        putIfPresent(data, "legalName", record.getExtractedLegalName());
+        putIfPresent(data, "tradeName", record.getExtractedTradeName());
+        putIfPresent(data, "businessAddress", record.getExtractedBusinessAddress());
+
+        return data;
+    }
+
+        private Map<String, Object> toExtractedData(PanVerificationRecord record) {
+                Map<String, Object> data = new HashMap<>();
+                putIfPresent(data, "panNumber", record.getExtractedPanNumber());
+                putIfPresent(data, "name", record.getExtractedName());
+                putIfPresent(data, "fatherName", record.getExtractedFatherName());
+                putIfPresent(data, "dateOfBirth", record.getExtractedDateOfBirth());
+                return data;
+        }
+
+        private void putIfPresent(Map<String, Object> values, String key, Object value) {
+                if (value != null) {
+                        values.put(key, value);
+                }
+        }
 
     /**
      * Masks a document number for logging purposes, showing only the last 4 characters.

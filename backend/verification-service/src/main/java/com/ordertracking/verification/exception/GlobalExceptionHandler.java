@@ -55,6 +55,18 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Verification Document", ex.getMessage(), request);
     }
 
+    @ExceptionHandler(DuplicatePanRegistryRecordException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicatePanRegistryRecordException(
+            DuplicatePanRegistryRecordException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock PAN Registry Record", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(DuplicateGstRegistryRecordException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateGstRegistryRecordException(
+            DuplicateGstRegistryRecordException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock GST Registry Record", ex.getMessage(), request);
+    }
+
 
     @ExceptionHandler(VerificationDocumentNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleVerificationDocumentNotFoundException(

@@ -145,6 +145,10 @@ public class VerificationServiceImpl implements VerificationService {
 
         verificationDocumentVerificationService.verifyDocuments(saved.getId());
 
-        return verificationMapper.toVerificationAppResponse(saved);
+        VerificationApplication updated = applicationRepository.findById(saved.getId())
+                .orElseThrow(() -> new VerificationApplicationNotFoundException(
+                        "Verification application not found after processing."
+                ));
+        return verificationMapper.toVerificationAppResponse(updated);
     }
 }

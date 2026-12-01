@@ -2,12 +2,18 @@ package com.ordertracking.verification.service.impl;
 
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
 import com.ordertracking.verification.dto.VerificationResult;
+import com.ordertracking.verification.entity.PanVerificationRecord;
+import com.ordertracking.verification.entity.GstVerificationRecord;
 import com.ordertracking.verification.entity.VerificationDocument;
+import com.ordertracking.verification.enums.DocumentType;
 import com.ordertracking.verification.enums.DocumentStatus;
 import com.ordertracking.verification.exception.VerificationDocumentNotFoundException;
 import com.ordertracking.verification.mapper.VerificationMapper;
+import com.ordertracking.verification.repository.PanVerificationRecordRepository;
+import com.ordertracking.verification.repository.GstVerificationRecordRepository;
 import com.ordertracking.verification.repository.VerificationDocumentRepository;
 import com.ordertracking.verification.service.DocumentStatusTransitionService;
+import com.ordertracking.verification.service.VerificationApplicationStatusService;
 import com.ordertracking.verification.service.VerificationDocumentVerificationService;
 import com.ordertracking.verification.service.VerificationEngine;
 import lombok.RequiredArgsConstructor;
@@ -16,7 +22,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -24,6 +33,12 @@ import java.util.List;
 public class VerificationDocumentVerificationServiceImpl implements VerificationDocumentVerificationService {
 
     private final VerificationDocumentRepository documentRepository;
+
+        private final PanVerificationRecordRepository panVerificationRecordRepository;
+
+        private final GstVerificationRecordRepository gstVerificationRecordRepository;
+
+        private final VerificationApplicationStatusService applicationStatusService;
 
     private final DocumentStatusTransitionService documentStatusTransitionService;
 
@@ -59,9 +74,12 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
         }
 
         for (VerificationDocument document : documents) {
-
-            verifyDocument(document.getDocumentId());
+                        if (isProcessable(document.getStatus())) {
+                                verifyDocument(document.getDocumentId());
+                        }
         }
+
+                applicationStatusService.refreshStatus(applicationId);
 
         log.info(
                 "Document verification processing completed. applicationId={}",
@@ -92,16 +110,16 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                             );
                         });
 
+        if (document.getStatus() == DocumentStatus.VERIFIED
+                || document.getStatus() == DocumentStatus.MANUAL_REVIEW
+                || document.getStatus() == DocumentStatus.REJECTED) {
+            return toResponse(document);
+        }
 
-        if (document.getStatus() == DocumentStatus.VERIFIED) {
 
-            log.warn(
-                    "Verification document is already verified. documentId={}",
-                    documentId
-            );
-
+        if (!isProcessable(document.getStatus())) {
             throw new IllegalStateException(
-                    "Verification document is already verified."
+                    "Document cannot be verified from status " + document.getStatus() + "."
             );
         }
 
@@ -146,15 +164,168 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
 
         VerificationDocument saved = documentRepository.save(document);
 
+                if (saved.getDocumentType() == DocumentType.PAN) {
+                        savePanVerificationRecord(saved, result);
+                }
+                if (saved.getDocumentType() == DocumentType.GST) {
+                        saveGstVerificationRecord(saved, result);
+                }
+
+                applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
+
         log.info(
                 "Document verification completed. documentId={}, status={}",
                 saved.getDocumentId(),
                 saved.getStatus()
         );
 
-        return mapper.toVerificationDocumentResponse(
-                saved,
-                result.extractedData()
-        );
+                return toResponse(saved);
     }
+
+        @Override
+        @Transactional
+        public VerificationDocumentResponse resolveManualReview(
+                        String documentId,
+                        DocumentStatus decision,
+                        String reason) {
+
+                VerificationDocument document = documentRepository.findById(documentId)
+                                .orElseThrow(() -> new VerificationDocumentNotFoundException(
+                                                "Verification document not found."
+                                ));
+
+                if (document.getStatus() != DocumentStatus.MANUAL_REVIEW) {
+                        throw new IllegalStateException("Only documents in MANUAL_REVIEW can receive a reviewer decision.");
+                }
+
+                if (decision != DocumentStatus.VERIFIED
+                                && decision != DocumentStatus.REUPLOAD_REQUIRED
+                                && decision != DocumentStatus.REJECTED) {
+                        throw new IllegalArgumentException(
+                                        "Reviewer decision must be VERIFIED, REUPLOAD_REQUIRED, or REJECTED."
+                        );
+                }
+
+                if (decision != DocumentStatus.VERIFIED && (reason == null || reason.isBlank())) {
+                        throw new IllegalArgumentException("A reason is required for re-upload or rejection decisions.");
+                }
+
+                documentStatusTransitionService.transition(document, decision);
+                document.setRejectionReason(decision == DocumentStatus.VERIFIED ? null : reason.trim());
+                document.setVerifiedAt(decision == DocumentStatus.VERIFIED ? LocalDateTime.now() : null);
+
+                VerificationDocument saved = documentRepository.save(document);
+                panVerificationRecordRepository.findById(documentId).ifPresent(record -> {
+                        record.setDecision(decision);
+                        record.setDecisionReason(document.getRejectionReason());
+                        record.setCheckedAt(LocalDateTime.now());
+                        panVerificationRecordRepository.save(record);
+                });
+                gstVerificationRecordRepository.findById(documentId).ifPresent(record -> {
+                        record.setDecision(decision);
+                        record.setDecisionReason(document.getRejectionReason());
+                        record.setCheckedAt(LocalDateTime.now());
+                        gstVerificationRecordRepository.save(record);
+                });
+                applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
+
+                return toResponse(saved);
+        }
+
+        private boolean isProcessable(DocumentStatus status) {
+                return status == DocumentStatus.UPLOADED
+                                || status == DocumentStatus.UNDER_REVIEW
+                                || status == DocumentStatus.REUPLOAD_REQUIRED
+                                || status == DocumentStatus.INVALID
+                                || status == DocumentStatus.EXPIRED;
+        }
+
+        private void savePanVerificationRecord(VerificationDocument document, VerificationResult result) {
+                Map<String, Object> extractedData = result.extractedData() == null
+                                ? Map.of()
+                                : result.extractedData();
+                PanVerificationRecord record = panVerificationRecordRepository
+                                .findById(document.getDocumentId())
+                                .orElseGet(() -> PanVerificationRecord.builder()
+                                                .verificationDocument(document)
+                                                .build());
+
+                record.setVerificationDocument(document);
+                record.setExtractedPanNumber(value(extractedData, "panNumber"));
+                record.setExtractedName(value(extractedData, "name"));
+                record.setExtractedFatherName(value(extractedData, "fatherName"));
+                record.setExtractedDateOfBirth(value(extractedData, "dateOfBirth"));
+                record.setRegistryMatched(result.status() == DocumentStatus.VERIFIED);
+                record.setDecision(result.status());
+                record.setDecisionReason(result.reason());
+                record.setCheckedAt(LocalDateTime.now());
+                panVerificationRecordRepository.save(record);
+        }
+
+        private void saveGstVerificationRecord(VerificationDocument document, VerificationResult result) {
+                Map<String, Object> extractedData = result.extractedData() == null
+                                ? Map.of()
+                                : result.extractedData();
+                GstVerificationRecord record = gstVerificationRecordRepository
+                                .findById(document.getDocumentId())
+                                .orElseGet(() -> GstVerificationRecord.builder()
+                                                .verificationDocument(document)
+                                                .build());
+
+                record.setVerificationDocument(document);
+                record.setExtractedGstNumber(value(extractedData, "gstNumber"));
+                record.setExtractedLegalName(value(extractedData, "legalName"));
+                record.setExtractedTradeName(value(extractedData, "tradeName"));
+                record.setExtractedBusinessAddress(value(extractedData, "businessAddress"));
+                record.setRegistryMatched(result.status() == DocumentStatus.VERIFIED);
+                record.setDecision(result.status());
+                record.setDecisionReason(result.reason());
+                record.setCheckedAt(LocalDateTime.now());
+                gstVerificationRecordRepository.save(record);
+        }
+
+        private VerificationDocumentResponse toResponse(VerificationDocument document) {
+                if (document.getDocumentType() == DocumentType.GST) {
+                        return gstVerificationRecordRepository.findById(document.getDocumentId())
+                                        .map(record -> mapper.toVerificationDocumentResponse(document, toGstExtractedData(record)))
+                                        .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+                }
+                if (document.getDocumentType() != DocumentType.PAN) {
+                        return mapper.toVerificationDocumentResponse(document);
+                }
+
+                return panVerificationRecordRepository.findById(document.getDocumentId())
+                                .map(record -> mapper.toVerificationDocumentResponse(document, toExtractedData(record)))
+                                .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
+        private Map<String, Object> toExtractedData(PanVerificationRecord record) {
+                Map<String, Object> data = new HashMap<>();
+                putIfPresent(data, "panNumber", record.getExtractedPanNumber());
+                putIfPresent(data, "name", record.getExtractedName());
+                putIfPresent(data, "fatherName", record.getExtractedFatherName());
+                putIfPresent(data, "dateOfBirth", record.getExtractedDateOfBirth());
+                return data;
+        }
+
+        private Map<String, Object> toGstExtractedData(GstVerificationRecord record) {
+                Map<String, Object> data = new HashMap<>();
+                putIfPresent(data, "gstNumber", record.getExtractedGstNumber());
+                putIfPresent(data, "legalName", record.getExtractedLegalName());
+                putIfPresent(data, "tradeName", record.getExtractedTradeName());
+                putIfPresent(data, "businessAddress", record.getExtractedBusinessAddress());
+                return data;
+        }
+
+        private void putIfPresent(Map<String, Object> values, String key, Object value) {
+                if (value != null) {
+                        values.put(key, value);
+                }
+        }
+
+        private String value(Map<String, Object> data, String key) {
+                Object value = data.get(key);
+                return value == null || value.toString().isBlank() ? null : value.toString().trim();
+        }
+
 }
