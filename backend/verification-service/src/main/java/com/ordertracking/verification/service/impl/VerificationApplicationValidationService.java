@@ -58,7 +58,8 @@ public class VerificationApplicationValidationService {
 
     public void validateApplicationCanBeSubmitted(VerificationApplication application) {
 
-        if (application.getStatus() != VerificationStatus.PENDING) {
+        if (application.getStatus() != VerificationStatus.PENDING
+            && application.getStatus() != VerificationStatus.ACTION_REQUIRED) {
 
             throw new IllegalStateException(
                     "Verification application cannot be submitted in its current status."

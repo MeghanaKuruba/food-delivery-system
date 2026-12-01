@@ -109,7 +109,7 @@ public class PythonOcrServiceImpl implements OcrService {
             );
                 return OcrResult.success(
                     extractedText,
-                    extractPanFields(response.path("data"), document.getDocumentType())
+                    extractStructuredFields(response.path("data"), document.getDocumentType())
                 );
         } catch (IOException | RestClientException exception) {
             log.error("Python OCR request failed. documentId={}", document.getDocumentId(), exception);
@@ -160,13 +160,19 @@ public class PythonOcrServiceImpl implements OcrService {
         return String.join("\n", lines);
     }
 
-    private Map<String, Object> extractPanFields(JsonNode data, DocumentType documentType) {
-        if (documentType != DocumentType.PAN || data == null || !data.isObject()) {
+    Map<String, Object> extractStructuredFields(JsonNode data, DocumentType documentType) {
+        if (data == null || !data.isObject()) {
             return Map.of();
         }
 
+        String[] fieldNames = switch (documentType) {
+            case PAN -> new String[]{"panNumber", "name", "fatherName", "dateOfBirth"};
+            case GST -> new String[]{"gstNumber", "legalName", "tradeName", "businessAddress"};
+            default -> new String[0];
+        };
+
         Map<String, Object> fields = new LinkedHashMap<>();
-        for (String fieldName : new String[]{"panNumber", "name", "fatherName", "dateOfBirth"}) {
+        for (String fieldName : fieldNames) {
             JsonNode value = data.get(fieldName);
             if (value != null && !value.isNull()) {
                 fields.put(fieldName, value.asText());
