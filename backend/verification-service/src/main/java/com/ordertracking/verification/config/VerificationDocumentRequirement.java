@@ -17,7 +17,6 @@ public final class VerificationDocumentRequirement {
 
             case RESTAURANT_OWNER -> EnumSet.of(
                     DocumentType.PAN,
-                    DocumentType.BUSINESS_REGISTRATION,
                     DocumentType.GST,
                     DocumentType.FSSAI
             );
