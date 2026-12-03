@@ -16,11 +16,18 @@ import com.ordertracking.verification.service.DocumentStatusTransitionService;
 import com.ordertracking.verification.service.VerificationApplicationStatusService;
 import com.ordertracking.verification.service.VerificationDocumentVerificationService;
 import com.ordertracking.verification.service.VerificationEngine;
+import com.ordertracking.verification.entity.FssaiVerificationRecord;
+import com.ordertracking.verification.repository.FssaiVerificationRecordRepository;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.util.List;
@@ -34,11 +41,13 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
 
     private final VerificationDocumentRepository documentRepository;
 
-        private final PanVerificationRecordRepository panVerificationRecordRepository;
+    private final PanVerificationRecordRepository panVerificationRecordRepository;
 
-        private final GstVerificationRecordRepository gstVerificationRecordRepository;
+    private final GstVerificationRecordRepository gstVerificationRecordRepository;
 
-        private final VerificationApplicationStatusService applicationStatusService;
+    private final VerificationApplicationStatusService applicationStatusService;
+
+    private final FssaiVerificationRecordRepository fssaiVerificationRecordRepository;
 
     private final DocumentStatusTransitionService documentStatusTransitionService;
 
@@ -164,14 +173,18 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
 
         VerificationDocument saved = documentRepository.save(document);
 
-                if (saved.getDocumentType() == DocumentType.PAN) {
-                        savePanVerificationRecord(saved, result);
-                }
-                if (saved.getDocumentType() == DocumentType.GST) {
-                        saveGstVerificationRecord(saved, result);
-                }
+        if (saved.getDocumentType() == DocumentType.PAN) {
+            savePanVerificationRecord(saved, result);
+        }
+        if (saved.getDocumentType() == DocumentType.GST) {
+            saveGstVerificationRecord(saved, result);
+        }
 
-                applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
+        if (saved.getDocumentType() == DocumentType.FSSAI) {
+            saveFssaiVerificationRecord(saved, result);
+        }
+
+        applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
         log.info(
                 "Document verification completed. documentId={}, status={}",
@@ -179,7 +192,7 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                 saved.getStatus()
         );
 
-                return toResponse(saved);
+        return toResponse(saved);
     }
 
         @Override
@@ -227,6 +240,12 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                         record.setCheckedAt(LocalDateTime.now());
                         gstVerificationRecordRepository.save(record);
                 });
+            fssaiVerificationRecordRepository.findById(documentId).ifPresent(record -> {
+                record.setDecision(decision);
+                record.setDecisionReason(document.getRejectionReason());
+                record.setCheckedAt(LocalDateTime.now());
+                fssaiVerificationRecordRepository.save(record);
+            });
                 applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
                 return toResponse(saved);
@@ -284,20 +303,107 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                 gstVerificationRecordRepository.save(record);
         }
 
-        private VerificationDocumentResponse toResponse(VerificationDocument document) {
-                if (document.getDocumentType() == DocumentType.GST) {
-                        return gstVerificationRecordRepository.findById(document.getDocumentId())
-                                        .map(record -> mapper.toVerificationDocumentResponse(document, toGstExtractedData(record)))
-                                        .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
-                }
-                if (document.getDocumentType() != DocumentType.PAN) {
-                        return mapper.toVerificationDocumentResponse(document);
-                }
+    private void saveFssaiVerificationRecord(
+            VerificationDocument document,
+            VerificationResult result
+    ) {
+        Map<String, Object> data = result.extractedData() == null
+                ? Map.of()
+                : result.extractedData();
 
-                return panVerificationRecordRepository.findById(document.getDocumentId())
-                                .map(record -> mapper.toVerificationDocumentResponse(document, toExtractedData(record)))
-                                .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        FssaiVerificationRecord record = fssaiVerificationRecordRepository
+                .findById(document.getDocumentId())
+                .orElseGet(() -> FssaiVerificationRecord.builder()
+                        .verificationDocument(document)
+                        .build());
+
+        record.setVerificationDocument(document);
+
+        record.setExtractedLicenseNumber(value(data, "licenseNumber"));
+        record.setExtractedBusinessName(value(data, "businessName"));
+        record.setExtractedPremisesAddress(value(data, "premisesAddress"));
+        record.setExtractedKindOfBusiness(value(data, "kindOfBusiness"));
+        record.setExtractedLicenseCategory(value(data, "licenseCategory"));
+
+        record.setExtractedIssuedDate(
+                parseDate(value(data, "issuedDate"))
+        );
+
+        record.setExtractedValidUntil(
+                parseDate(value(data, "validUntil"))
+        );
+
+        record.setRegistryMatched(result.status() == DocumentStatus.VERIFIED);
+        record.setDecision(result.status());
+        record.setDecisionReason(result.reason());
+        record.setCheckedAt(LocalDateTime.now());
+
+        fssaiVerificationRecordRepository.save(record);
+    }
+
+
+    private LocalDate parseDate(String value) {
+
+        if (value == null || value.isBlank()) {
+            return null;
         }
+
+        List<DateTimeFormatter> formatters = List.of(
+                DateTimeFormatter.ISO_LOCAL_DATE,
+                DateTimeFormatter.ofPattern("d/M/uuuu")
+                        .withResolverStyle(ResolverStyle.STRICT),
+                DateTimeFormatter.ofPattern("d-M-uuuu")
+                        .withResolverStyle(ResolverStyle.STRICT),
+                DateTimeFormatter.ofPattern("d-MMM-uuuu", java.util.Locale.ENGLISH)
+                        .withResolverStyle(ResolverStyle.STRICT),
+                DateTimeFormatter.ofPattern("d MMM uuuu", java.util.Locale.ENGLISH)
+                        .withResolverStyle(ResolverStyle.STRICT),
+                DateTimeFormatter.ofPattern("d MMMM uuuu", java.util.Locale.ENGLISH)
+                        .withResolverStyle(ResolverStyle.STRICT)
+        );
+
+        for (DateTimeFormatter formatter : formatters) {
+            try {
+                return LocalDate.parse(value.trim(), formatter);
+            } catch (DateTimeParseException ignored) {
+                // Try the next supported date format.
+            }
+        }
+
+        return null;
+    }
+    private VerificationDocumentResponse toResponse(VerificationDocument document) {
+
+        if (document.getDocumentType() == DocumentType.FSSAI) {
+            return fssaiVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> mapper.toVerificationDocumentResponse(
+                            document,
+                            toFssaiExtractedData(record)
+                    ))
+                    .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
+        if (document.getDocumentType() == DocumentType.GST) {
+            return gstVerificationRecordRepository.findById(document.getDocumentId())
+                    .map(record -> mapper.toVerificationDocumentResponse(
+                            document,
+                            toGstExtractedData(record)
+                    ))
+                    .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
+        if (document.getDocumentType() == DocumentType.PAN) {
+            return panVerificationRecordRepository.findById(document.getDocumentId())
+                    .map(record -> mapper.toVerificationDocumentResponse(
+                            document,
+                            toExtractedData(record)
+                    ))
+                    .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
+        return mapper.toVerificationDocumentResponse(document);
+    }
 
         private Map<String, Object> toExtractedData(PanVerificationRecord record) {
                 Map<String, Object> data = new HashMap<>();
@@ -316,6 +422,22 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                 putIfPresent(data, "businessAddress", record.getExtractedBusinessAddress());
                 return data;
         }
+
+    private Map<String, Object> toFssaiExtractedData(
+            FssaiVerificationRecord record
+    ) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "licenseNumber", record.getExtractedLicenseNumber());
+        putIfPresent(data, "businessName", record.getExtractedBusinessName());
+        putIfPresent(data, "premisesAddress", record.getExtractedPremisesAddress());
+        putIfPresent(data, "kindOfBusiness", record.getExtractedKindOfBusiness());
+        putIfPresent(data, "licenseCategory", record.getExtractedLicenseCategory());
+        putIfPresent(data, "issuedDate", record.getExtractedIssuedDate());
+        putIfPresent(data, "validUntil", record.getExtractedValidUntil());
+
+        return data;
+    }
 
         private void putIfPresent(Map<String, Object> values, String key, Object value) {
                 if (value != null) {

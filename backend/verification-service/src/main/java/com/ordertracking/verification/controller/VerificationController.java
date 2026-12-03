@@ -257,19 +257,19 @@ public class VerificationController {
         return ResponseEntity.ok(verificationDocumentVerificationService.verifyDocument(documentId));
     }
 
-        @PostMapping("/documents/{documentId}/review-decision")
-        public ResponseEntity<VerificationDocumentResponse> resolveManualReview(
+    @PostMapping("/documents/{documentId}/review-decision")
+    public ResponseEntity<VerificationDocumentResponse> resolveManualReview(
                         @PathVariable String documentId,
                         @Valid @RequestBody ManualDocumentDecisionRequest request) {
 
-                return ResponseEntity.ok(
-                                verificationDocumentVerificationService.resolveManualReview(
-                                                documentId,
-                                                request.getDecision(),
-                                                request.getReason()
-                                )
-                );
-        }
+        return ResponseEntity.ok(
+                verificationDocumentVerificationService.resolveManualReview(
+                        documentId,
+                        request.getDecision(),
+                        request.getReason()
+                )
+        );
+    }
 
     @PostMapping("/{applicationId}/submit")
     public ResponseEntity<VerificationApplicationResponse> submitApplication(@PathVariable Long applicationId) {

@@ -9,6 +9,7 @@ import com.ordertracking.verification.service.OcrService;
 import com.ordertracking.verification.service.GstVerificationDecisionService;
 import com.ordertracking.verification.service.PanVerificationDecisionService;
 import com.ordertracking.verification.service.VerificationEngine;
+import com.ordertracking.verification.service.FssaiVerificationDecisionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,8 +21,12 @@ import org.springframework.stereotype.Service;
 public class VerificationEngineImpl implements VerificationEngine {
 
     private final OcrService ocrService;
+
     private final PanVerificationDecisionService panVerificationDecisionService;
-        private final GstVerificationDecisionService gstVerificationDecisionService;
+
+    private final GstVerificationDecisionService gstVerificationDecisionService;
+
+    private final FssaiVerificationDecisionService fssaiVerificationDecisionService;
 
     @Override
     public VerificationResult verify(VerificationDocument document) {
@@ -48,12 +53,16 @@ public class VerificationEngineImpl implements VerificationEngine {
         }
 
         if (document.getDocumentType() == DocumentType.PAN) {
-                        return panVerificationDecisionService.decide(ocrResult);
+            return panVerificationDecisionService.decide(ocrResult);
         }
 
-                if (document.getDocumentType() == DocumentType.GST) {
-                        return gstVerificationDecisionService.decide(ocrResult);
-                }
+        if (document.getDocumentType() == DocumentType.GST) {
+            return gstVerificationDecisionService.decide(ocrResult);
+        }
+
+        if (document.getDocumentType() == DocumentType.FSSAI) {
+            return fssaiVerificationDecisionService.decide(ocrResult);
+        }
 
         log.info(
                 "OCR text extracted successfully. documentId={}, characterCount={}",
