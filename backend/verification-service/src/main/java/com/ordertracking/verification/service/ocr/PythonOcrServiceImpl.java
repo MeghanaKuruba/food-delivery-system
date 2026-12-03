@@ -166,8 +166,22 @@ public class PythonOcrServiceImpl implements OcrService {
         }
 
         String[] fieldNames = switch (documentType) {
-            case PAN -> new String[]{"panNumber", "name", "fatherName", "dateOfBirth"};
-            case GST -> new String[]{"gstNumber", "legalName", "tradeName", "businessAddress"};
+            case PAN -> new String[]{
+                    "panNumber", "name", "fatherName", "dateOfBirth"
+            };
+            case GST -> new String[]{
+                    "gstNumber", "legalName", "tradeName", "businessAddress"
+            };
+            case FSSAI -> new String[]{
+                    "licenseNumber",
+                    "businessName",
+                    "businessAddress",
+                    "premisesAddress",
+                    "kindOfBusiness",
+                    "licenseCategory",
+                    "issuedDate",
+                    "validUntil"
+            };
             default -> new String[0];
         };
 

@@ -22,6 +22,8 @@ import com.ordertracking.verification.service.VerificationApplicationValidationS
 import com.ordertracking.verification.service.VerificationDocumentService;
 import com.ordertracking.verification.service.storage.DocumentFileValidationService;
 import com.ordertracking.verification.service.storage.DocumentStorageService;
+import com.ordertracking.verification.entity.FssaiVerificationRecord;
+import com.ordertracking.verification.repository.FssaiVerificationRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,9 +44,11 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
 
     private final VerificationDocumentRepository documentRepository;
 
-        private final PanVerificationRecordRepository panVerificationRecordRepository;
+    private final PanVerificationRecordRepository panVerificationRecordRepository;
 
-        private final GstVerificationRecordRepository gstVerificationRecordRepository;
+    private final GstVerificationRecordRepository gstVerificationRecordRepository;
+
+    private final FssaiVerificationRecordRepository fssaiVerificationRecordRepository;
 
     private final VerificationMapper verificationMapper;
 
@@ -314,6 +318,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
 
             panVerificationRecordRepository.deleteById(documentId);
             gstVerificationRecordRepository.deleteById(documentId);
+            fssaiVerificationRecordRepository.deleteById(documentId);
 
             /*
              * Database update succeeded.
@@ -411,6 +416,15 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
                     .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
         }
 
+        if (document.getDocumentType() == DocumentType.FSSAI) {
+            return fssaiVerificationRecordRepository.findById(document.getDocumentId())
+                    .map(record -> verificationMapper.toVerificationDocumentResponse(
+                            document,
+                            toFssaiExtractedData(record)
+                    ))
+                    .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
+        }
+
         return verificationMapper.toVerificationDocumentResponse(document);
     }
 
@@ -422,6 +436,22 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
         putIfPresent(data, "legalName", record.getExtractedLegalName());
         putIfPresent(data, "tradeName", record.getExtractedTradeName());
         putIfPresent(data, "businessAddress", record.getExtractedBusinessAddress());
+
+        return data;
+    }
+
+    private Map<String, Object> toFssaiExtractedData(
+            FssaiVerificationRecord record
+    ) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "licenseNumber", record.getExtractedLicenseNumber());
+        putIfPresent(data, "businessName", record.getExtractedBusinessName());
+        putIfPresent(data, "premisesAddress", record.getExtractedPremisesAddress());
+        putIfPresent(data, "kindOfBusiness", record.getExtractedKindOfBusiness());
+        putIfPresent(data, "licenseCategory", record.getExtractedLicenseCategory());
+        putIfPresent(data, "issuedDate", record.getExtractedIssuedDate());
+        putIfPresent(data, "validUntil", record.getExtractedValidUntil());
 
         return data;
     }
