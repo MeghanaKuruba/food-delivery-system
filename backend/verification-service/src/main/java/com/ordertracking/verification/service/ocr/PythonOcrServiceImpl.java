@@ -182,6 +182,17 @@ public class PythonOcrServiceImpl implements OcrService {
                     "issuedDate",
                     "validUntil"
             };
+            case VEHICLE_INSURANCE -> new String[]{
+                    "policyNumber",
+                    "registrationNumber",
+                    "ownerName",
+                    "insuranceCompany",
+                    "insuranceValidUntil",
+                    "vehicleModel",
+                    "fuelType",
+                    "chassisNumber",
+                    "engineNumber"
+            };
             default -> new String[0];
         };
 

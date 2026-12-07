@@ -18,6 +18,8 @@ import com.ordertracking.verification.service.VerificationDocumentVerificationSe
 import com.ordertracking.verification.service.VerificationEngine;
 import com.ordertracking.verification.entity.FssaiVerificationRecord;
 import com.ordertracking.verification.repository.FssaiVerificationRecordRepository;
+import com.ordertracking.verification.entity.VehicleInsuranceVerificationRecord;
+import com.ordertracking.verification.repository.VehicleInsuranceVerificationRecordRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +52,8 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
     private final FssaiVerificationRecordRepository fssaiVerificationRecordRepository;
 
     private final DocumentStatusTransitionService documentStatusTransitionService;
+
+    private final VehicleInsuranceVerificationRecordRepository vehicleInsuranceVerificationRecordRepository;
 
     private final VerificationEngine verificationEngine;
 
@@ -184,6 +188,10 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
             saveFssaiVerificationRecord(saved, result);
         }
 
+        if (saved.getDocumentType() == DocumentType.VEHICLE_INSURANCE) {
+            saveVehicleInsuranceVerificationRecord(saved, result);
+        }
+
         applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
         log.info(
@@ -246,6 +254,14 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                 record.setCheckedAt(LocalDateTime.now());
                 fssaiVerificationRecordRepository.save(record);
             });
+            vehicleInsuranceVerificationRecordRepository.findById(documentId)
+                    .ifPresent(record -> {
+                        record.setDecision(decision);
+                        record.setDecisionReason(document.getRejectionReason());
+                        record.setRegistryMatched(decision == DocumentStatus.VERIFIED);
+                        record.setCheckedAt(LocalDateTime.now());
+                        vehicleInsuranceVerificationRecordRepository.save(record);
+                    });
                 applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
                 return toResponse(saved);
@@ -402,7 +418,54 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                     .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
         }
 
+        if (document.getDocumentType() == DocumentType.VEHICLE_INSURANCE) {
+            return vehicleInsuranceVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> mapper.toVerificationDocumentResponse(
+                            document,
+                            toVehicleInsuranceExtractedData(record)
+                    ))
+                    .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
         return mapper.toVerificationDocumentResponse(document);
+    }
+
+    private void saveVehicleInsuranceVerificationRecord(
+            VerificationDocument document,
+            VerificationResult result
+    ) {
+        Map<String, Object> data = result.extractedData() == null
+                ? Map.of()
+                : result.extractedData();
+
+        VehicleInsuranceVerificationRecord record =
+                vehicleInsuranceVerificationRecordRepository
+                        .findById(document.getDocumentId())
+                        .orElseGet(() -> VehicleInsuranceVerificationRecord.builder()
+                                .verificationDocument(document)
+                                .build());
+
+        record.setVerificationDocument(document);
+
+        record.setExtractedPolicyNumber(value(data, "policyNumber"));
+        record.setExtractedRegistrationNumber(value(data, "registrationNumber"));
+        record.setExtractedOwnerName(value(data, "ownerName"));
+        record.setExtractedInsuranceCompany(value(data, "insuranceCompany"));
+        record.setExtractedInsuranceValidUntil(
+                parseDate(value(data, "insuranceValidUntil"))
+        );
+        record.setExtractedVehicleModel(value(data, "vehicleModel"));
+        record.setExtractedFuelType(value(data, "fuelType"));
+        record.setExtractedChassisNumber(value(data, "chassisNumber"));
+        record.setExtractedEngineNumber(value(data, "engineNumber"));
+
+        record.setRegistryMatched(result.status() == DocumentStatus.VERIFIED);
+        record.setDecision(result.status());
+        record.setDecisionReason(result.reason());
+        record.setCheckedAt(LocalDateTime.now());
+
+        vehicleInsuranceVerificationRecordRepository.save(record);
     }
 
         private Map<String, Object> toExtractedData(PanVerificationRecord record) {
@@ -435,6 +498,24 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
         putIfPresent(data, "licenseCategory", record.getExtractedLicenseCategory());
         putIfPresent(data, "issuedDate", record.getExtractedIssuedDate());
         putIfPresent(data, "validUntil", record.getExtractedValidUntil());
+
+        return data;
+    }
+
+    private Map<String, Object> toVehicleInsuranceExtractedData(
+            VehicleInsuranceVerificationRecord record
+    ) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "policyNumber", record.getExtractedPolicyNumber());
+        putIfPresent(data, "registrationNumber", record.getExtractedRegistrationNumber());
+        putIfPresent(data, "ownerName", record.getExtractedOwnerName());
+        putIfPresent(data, "insuranceCompany", record.getExtractedInsuranceCompany());
+        putIfPresent(data, "insuranceValidUntil", record.getExtractedInsuranceValidUntil());
+        putIfPresent(data, "vehicleModel", record.getExtractedVehicleModel());
+        putIfPresent(data, "fuelType", record.getExtractedFuelType());
+        putIfPresent(data, "chassisNumber", record.getExtractedChassisNumber());
+        putIfPresent(data, "engineNumber", record.getExtractedEngineNumber());
 
         return data;
     }
