@@ -10,6 +10,7 @@ import com.ordertracking.verification.service.GstVerificationDecisionService;
 import com.ordertracking.verification.service.PanVerificationDecisionService;
 import com.ordertracking.verification.service.VerificationEngine;
 import com.ordertracking.verification.service.FssaiVerificationDecisionService;
+import com.ordertracking.verification.service.VehicleInsuranceVerificationDecisionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,8 @@ public class VerificationEngineImpl implements VerificationEngine {
     private final GstVerificationDecisionService gstVerificationDecisionService;
 
     private final FssaiVerificationDecisionService fssaiVerificationDecisionService;
+
+    private final VehicleInsuranceVerificationDecisionService vehicleInsuranceVerificationDecisionService;
 
     @Override
     public VerificationResult verify(VerificationDocument document) {
@@ -62,6 +65,10 @@ public class VerificationEngineImpl implements VerificationEngine {
 
         if (document.getDocumentType() == DocumentType.FSSAI) {
             return fssaiVerificationDecisionService.decide(ocrResult);
+        }
+
+        if (document.getDocumentType() == DocumentType.VEHICLE_INSURANCE) {
+            return vehicleInsuranceVerificationDecisionService.decide(ocrResult);
         }
 
         log.info(

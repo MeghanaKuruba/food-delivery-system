@@ -24,6 +24,8 @@ import com.ordertracking.verification.service.storage.DocumentFileValidationServ
 import com.ordertracking.verification.service.storage.DocumentStorageService;
 import com.ordertracking.verification.entity.FssaiVerificationRecord;
 import com.ordertracking.verification.repository.FssaiVerificationRecordRepository;
+import com.ordertracking.verification.entity.VehicleInsuranceVerificationRecord;
+import com.ordertracking.verification.repository.VehicleInsuranceVerificationRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -57,6 +59,8 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
     private final VerificationApplicationValidationService verificationApplicationValidationService;
 
     private final DocumentStorageService documentStorageService;
+
+    private final VehicleInsuranceVerificationRecordRepository vehicleInsuranceVerificationRecordRepository;
 
     private final DocumentFileValidationService documentFileValidationService;
 
@@ -319,6 +323,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             panVerificationRecordRepository.deleteById(documentId);
             gstVerificationRecordRepository.deleteById(documentId);
             fssaiVerificationRecordRepository.deleteById(documentId);
+            vehicleInsuranceVerificationRecordRepository.deleteById(documentId);
 
             /*
              * Database update succeeded.
@@ -425,6 +430,16 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
                     .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
         }
 
+        if (document.getDocumentType() == DocumentType.VEHICLE_INSURANCE) {
+            return vehicleInsuranceVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> verificationMapper.toVerificationDocumentResponse(
+                            document,
+                            toVehicleInsuranceExtractedData(record)
+                    ))
+                    .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
+        }
+
         return verificationMapper.toVerificationDocumentResponse(document);
     }
 
@@ -484,5 +499,23 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
         }
 
         return "****" + documentNumber.substring(documentNumber.length() - 4);
+    }
+
+    private Map<String, Object> toVehicleInsuranceExtractedData(
+            VehicleInsuranceVerificationRecord record
+    ) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "policyNumber", record.getExtractedPolicyNumber());
+        putIfPresent(data, "registrationNumber", record.getExtractedRegistrationNumber());
+        putIfPresent(data, "ownerName", record.getExtractedOwnerName());
+        putIfPresent(data, "insuranceCompany", record.getExtractedInsuranceCompany());
+        putIfPresent(data, "insuranceValidUntil", record.getExtractedInsuranceValidUntil());
+        putIfPresent(data, "vehicleModel", record.getExtractedVehicleModel());
+        putIfPresent(data, "fuelType", record.getExtractedFuelType());
+        putIfPresent(data, "chassisNumber", record.getExtractedChassisNumber());
+        putIfPresent(data, "engineNumber", record.getExtractedEngineNumber());
+
+        return data;
     }
 }
