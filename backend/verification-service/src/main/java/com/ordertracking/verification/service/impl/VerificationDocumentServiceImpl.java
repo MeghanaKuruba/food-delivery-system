@@ -3,29 +3,19 @@ package com.ordertracking.verification.service.impl;
 import com.ordertracking.verification.dto.SubmitVerificationDocumentRequest;
 import com.ordertracking.verification.dto.UpdateVerificationDocumentRequest;
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
-import com.ordertracking.verification.entity.VerificationApplication;
-import com.ordertracking.verification.entity.VerificationDocument;
-import com.ordertracking.verification.entity.PanVerificationRecord;
-import com.ordertracking.verification.entity.GstVerificationRecord;
+import com.ordertracking.verification.entity.*;
 import com.ordertracking.verification.enums.DocumentStatus;
 import com.ordertracking.verification.enums.DocumentType;
 import com.ordertracking.verification.exception.DuplicateVerificationDocumentException;
 import com.ordertracking.verification.exception.VerificationApplicationNotFoundException;
 import com.ordertracking.verification.exception.VerificationDocumentNotFoundException;
 import com.ordertracking.verification.mapper.VerificationMapper;
-import com.ordertracking.verification.repository.VerificationApplicationRepository;
-import com.ordertracking.verification.repository.VerificationDocumentRepository;
-import com.ordertracking.verification.repository.PanVerificationRecordRepository;
-import com.ordertracking.verification.repository.GstVerificationRecordRepository;
+import com.ordertracking.verification.repository.*;
 import com.ordertracking.verification.service.DocumentStatusTransitionService;
 import com.ordertracking.verification.service.VerificationApplicationValidationService;
 import com.ordertracking.verification.service.VerificationDocumentService;
 import com.ordertracking.verification.service.storage.DocumentFileValidationService;
 import com.ordertracking.verification.service.storage.DocumentStorageService;
-import com.ordertracking.verification.entity.FssaiVerificationRecord;
-import com.ordertracking.verification.repository.FssaiVerificationRecordRepository;
-import com.ordertracking.verification.entity.VehicleInsuranceVerificationRecord;
-import com.ordertracking.verification.repository.VehicleInsuranceVerificationRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -47,6 +37,8 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
     private final VerificationDocumentRepository documentRepository;
 
     private final PanVerificationRecordRepository panVerificationRecordRepository;
+
+    private final VehicleRcVerificationRecordRepository vehicleRcVerificationRecordRepository;
 
     private final GstVerificationRecordRepository gstVerificationRecordRepository;
 
@@ -324,6 +316,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             gstVerificationRecordRepository.deleteById(documentId);
             fssaiVerificationRecordRepository.deleteById(documentId);
             vehicleInsuranceVerificationRecordRepository.deleteById(documentId);
+            vehicleRcVerificationRecordRepository.deleteById(documentId);
 
             /*
              * Database update succeeded.
@@ -440,6 +433,16 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
                     .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
         }
 
+        if (document.getDocumentType() == DocumentType.VEHICLE_RC) {
+            return vehicleRcVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> verificationMapper.toVerificationDocumentResponse(
+                            document,
+                            toVehicleRcExtractedData(record)
+                    ))
+                    .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
+        }
+
         return verificationMapper.toVerificationDocumentResponse(document);
     }
 
@@ -467,6 +470,21 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
         putIfPresent(data, "licenseCategory", record.getExtractedLicenseCategory());
         putIfPresent(data, "issuedDate", record.getExtractedIssuedDate());
         putIfPresent(data, "validUntil", record.getExtractedValidUntil());
+
+        return data;
+    }
+
+    private Map<String, Object> toVehicleRcExtractedData(VehicleRcVerificationRecord record) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "registrationNumber", record.getExtractedRegistrationNumber());
+        putIfPresent(data, "ownerName", record.getExtractedOwnerName());
+        putIfPresent(data, "vehicleClass", record.getExtractedVehicleClass());
+        putIfPresent(data, "fuelType", record.getExtractedFuelType());
+        putIfPresent(data, "manufacturer", record.getExtractedManufacturer());
+        putIfPresent(data, "model", record.getExtractedModel());
+        putIfPresent(data, "chassisNumber", record.getExtractedChassisNumber());
+        putIfPresent(data, "engineNumber", record.getExtractedEngineNumber());
 
         return data;
     }

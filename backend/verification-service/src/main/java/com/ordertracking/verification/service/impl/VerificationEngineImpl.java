@@ -5,12 +5,7 @@ import com.ordertracking.verification.dto.VerificationResult;
 import com.ordertracking.verification.entity.VerificationDocument;
 import com.ordertracking.verification.enums.DocumentStatus;
 import com.ordertracking.verification.enums.DocumentType;
-import com.ordertracking.verification.service.OcrService;
-import com.ordertracking.verification.service.GstVerificationDecisionService;
-import com.ordertracking.verification.service.PanVerificationDecisionService;
-import com.ordertracking.verification.service.VerificationEngine;
-import com.ordertracking.verification.service.FssaiVerificationDecisionService;
-import com.ordertracking.verification.service.VehicleInsuranceVerificationDecisionService;
+import com.ordertracking.verification.service.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,6 +23,8 @@ public class VerificationEngineImpl implements VerificationEngine {
     private final GstVerificationDecisionService gstVerificationDecisionService;
 
     private final FssaiVerificationDecisionService fssaiVerificationDecisionService;
+
+    private final VehicleRcVerificationDecisionService vehicleRcVerificationDecisionService;
 
     private final VehicleInsuranceVerificationDecisionService vehicleInsuranceVerificationDecisionService;
 
@@ -69,6 +66,10 @@ public class VerificationEngineImpl implements VerificationEngine {
 
         if (document.getDocumentType() == DocumentType.VEHICLE_INSURANCE) {
             return vehicleInsuranceVerificationDecisionService.decide(ocrResult);
+        }
+
+        if (document.getDocumentType() == DocumentType.VEHICLE_RC) {
+            return vehicleRcVerificationDecisionService.decide(ocrResult);
         }
 
         log.info(

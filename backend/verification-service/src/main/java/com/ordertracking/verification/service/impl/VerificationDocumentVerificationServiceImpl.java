@@ -2,24 +2,16 @@ package com.ordertracking.verification.service.impl;
 
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
 import com.ordertracking.verification.dto.VerificationResult;
-import com.ordertracking.verification.entity.PanVerificationRecord;
-import com.ordertracking.verification.entity.GstVerificationRecord;
-import com.ordertracking.verification.entity.VerificationDocument;
+import com.ordertracking.verification.entity.*;
 import com.ordertracking.verification.enums.DocumentType;
 import com.ordertracking.verification.enums.DocumentStatus;
 import com.ordertracking.verification.exception.VerificationDocumentNotFoundException;
 import com.ordertracking.verification.mapper.VerificationMapper;
-import com.ordertracking.verification.repository.PanVerificationRecordRepository;
-import com.ordertracking.verification.repository.GstVerificationRecordRepository;
-import com.ordertracking.verification.repository.VerificationDocumentRepository;
+import com.ordertracking.verification.repository.*;
 import com.ordertracking.verification.service.DocumentStatusTransitionService;
 import com.ordertracking.verification.service.VerificationApplicationStatusService;
 import com.ordertracking.verification.service.VerificationDocumentVerificationService;
 import com.ordertracking.verification.service.VerificationEngine;
-import com.ordertracking.verification.entity.FssaiVerificationRecord;
-import com.ordertracking.verification.repository.FssaiVerificationRecordRepository;
-import com.ordertracking.verification.entity.VehicleInsuranceVerificationRecord;
-import com.ordertracking.verification.repository.VehicleInsuranceVerificationRecordRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +38,8 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
     private final PanVerificationRecordRepository panVerificationRecordRepository;
 
     private final GstVerificationRecordRepository gstVerificationRecordRepository;
+
+    private final VehicleRcVerificationRecordRepository vehicleRcVerificationRecordRepository;
 
     private final VerificationApplicationStatusService applicationStatusService;
 
@@ -192,6 +186,10 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
             saveVehicleInsuranceVerificationRecord(saved, result);
         }
 
+        if (saved.getDocumentType() == DocumentType.VEHICLE_RC) {
+            saveVehicleRcVerificationRecord(saved, result);
+        }
+
         applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
         log.info(
@@ -261,6 +259,14 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                         record.setRegistryMatched(decision == DocumentStatus.VERIFIED);
                         record.setCheckedAt(LocalDateTime.now());
                         vehicleInsuranceVerificationRecordRepository.save(record);
+                    });
+            vehicleRcVerificationRecordRepository.findById(documentId)
+                    .ifPresent(record -> {
+                        record.setDecision(decision);
+                        record.setDecisionReason(document.getRejectionReason());
+                        record.setRegistryMatched(decision == DocumentStatus.VERIFIED);
+                        record.setCheckedAt(LocalDateTime.now());
+                        vehicleRcVerificationRecordRepository.save(record);
                     });
                 applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
@@ -357,6 +363,57 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
         fssaiVerificationRecordRepository.save(record);
     }
 
+    private void saveVehicleRcVerificationRecord(
+            VerificationDocument document,
+            VerificationResult result
+    ) {
+        Map<String, Object> data = result.extractedData() == null
+                ? Map.of()
+                : result.extractedData();
+
+        VehicleRcVerificationRecord record =
+                vehicleRcVerificationRecordRepository
+                        .findById(document.getDocumentId())
+                        .orElseGet(() -> VehicleRcVerificationRecord.builder()
+                                .verificationDocument(document)
+                                .build());
+
+        record.setVerificationDocument(document);
+
+        record.setExtractedRegistrationNumber(
+                value(data, "registrationNumber")
+        );
+        record.setExtractedOwnerName(value(data, "ownerName"));
+        record.setExtractedVehicleClass(value(data, "vehicleClass"));
+        record.setExtractedFuelType(value(data, "fuelType"));
+        record.setExtractedManufacturer(value(data, "manufacturer"));
+        record.setExtractedModel(value(data, "model"));
+        record.setExtractedChassisNumber(value(data, "chassisNumber"));
+        record.setExtractedEngineNumber(value(data, "engineNumber"));
+
+        record.setRegistryMatched(result.status() == DocumentStatus.VERIFIED);
+        record.setDecision(result.status());
+        record.setDecisionReason(result.reason());
+        record.setCheckedAt(LocalDateTime.now());
+
+        vehicleRcVerificationRecordRepository.save(record);
+    }
+
+    private Map<String, Object> toVehicleRcExtractedData(VehicleRcVerificationRecord record) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "registrationNumber", record.getExtractedRegistrationNumber());
+        putIfPresent(data, "ownerName", record.getExtractedOwnerName());
+        putIfPresent(data, "vehicleClass", record.getExtractedVehicleClass());
+        putIfPresent(data, "fuelType", record.getExtractedFuelType());
+        putIfPresent(data, "manufacturer", record.getExtractedManufacturer());
+        putIfPresent(data, "model", record.getExtractedModel());
+        putIfPresent(data, "chassisNumber", record.getExtractedChassisNumber());
+        putIfPresent(data, "engineNumber", record.getExtractedEngineNumber());
+
+        return data;
+    }
+
 
     private LocalDate parseDate(String value) {
 
@@ -424,6 +481,16 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                     .map(record -> mapper.toVerificationDocumentResponse(
                             document,
                             toVehicleInsuranceExtractedData(record)
+                    ))
+                    .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
+        if (document.getDocumentType() == DocumentType.VEHICLE_RC) {
+            return vehicleRcVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> mapper.toVerificationDocumentResponse(
+                            document,
+                            toVehicleRcExtractedData(record)
                     ))
                     .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
         }
