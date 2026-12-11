@@ -193,6 +193,16 @@ public class PythonOcrServiceImpl implements OcrService {
                     "chassisNumber",
                     "engineNumber"
             };
+            case VEHICLE_RC -> new String[]{
+                    "registrationNumber",
+                    "ownerName",
+                    "vehicleClass",
+                    "fuelType",
+                    "manufacturer",
+                    "model",
+                    "chassisNumber",
+                    "engineNumber"
+            };
             default -> new String[0];
         };
 
