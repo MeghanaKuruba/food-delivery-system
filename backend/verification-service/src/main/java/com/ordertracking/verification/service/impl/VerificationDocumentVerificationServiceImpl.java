@@ -256,7 +256,6 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                     .ifPresent(record -> {
                         record.setDecision(decision);
                         record.setDecisionReason(document.getRejectionReason());
-                        record.setRegistryMatched(decision == DocumentStatus.VERIFIED);
                         record.setCheckedAt(LocalDateTime.now());
                         vehicleInsuranceVerificationRecordRepository.save(record);
                     });
@@ -264,7 +263,6 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                     .ifPresent(record -> {
                         record.setDecision(decision);
                         record.setDecisionReason(document.getRejectionReason());
-                        record.setRegistryMatched(decision == DocumentStatus.VERIFIED);
                         record.setCheckedAt(LocalDateTime.now());
                         vehicleRcVerificationRecordRepository.save(record);
                     });
