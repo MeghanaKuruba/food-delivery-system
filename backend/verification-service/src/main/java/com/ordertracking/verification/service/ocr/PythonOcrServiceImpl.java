@@ -122,7 +122,7 @@ public class PythonOcrServiceImpl implements OcrService {
             case PAN, GST, FSSAI, DRIVING_LICENSE -> documentType.name();
             case VEHICLE_RC -> "RC";
             case VEHICLE_INSURANCE -> "INSURANCE";
-            case BUSINESS_REGISTRATION, OTHER -> null;
+            case OTHER -> null;
         };
     }
 
@@ -202,6 +202,15 @@ public class PythonOcrServiceImpl implements OcrService {
                     "model",
                     "chassisNumber",
                     "engineNumber"
+            };
+            case DRIVING_LICENSE -> new String[]{
+                    "dlNumber",
+                    "name",
+                    "dateOfBirth",
+                    "address",
+                    "authorisationToDrive",
+                    "validFrom",
+                    "validTo"
             };
             default -> new String[0];
         };

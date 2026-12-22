@@ -34,6 +34,16 @@ public class VehicleRcVerificationDecisionService {
         String engineNumber =
                 normalizeIdentifier(value(data, "engineNumber"));
 
+        if (!registrationNumber.isBlank()
+                && !VehicleRegistrationNumberFormat.isValid(registrationNumber)) {
+
+            return result(
+                    DocumentStatus.REUPLOAD_REQUIRED,
+                    "Vehicle registration number does not match the expected format. Please upload a clearer RC document.",
+                    data
+            );
+        }
+
         if (registrationNumber.isBlank()
                 || ownerName.isBlank()
                 || chassisNumber.isBlank()

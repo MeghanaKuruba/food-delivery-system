@@ -3,6 +3,7 @@ package com.ordertracking.verification.service;
 import com.ordertracking.verification.dto.MockVehicleRcRegistryRequest;
 import com.ordertracking.verification.dto.MockVehicleRcRegistryResponse;
 import com.ordertracking.verification.entity.MockVehicleRcRegistryRecord;
+import com.ordertracking.verification.exception.DuplicateVehicleRcRegistryRecordException;
 import com.ordertracking.verification.repository.MockVehicleRcRegistryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,7 @@ public class MockVehicleRcRegistryService {
         );
 
         if (repository.existsById(registrationNumber)) {
-            throw new IllegalStateException(
+            throw new DuplicateVehicleRcRegistryRecordException(
                     "A mock RC registry record already exists for this registration number."
             );
         }

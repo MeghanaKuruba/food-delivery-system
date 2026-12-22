@@ -28,12 +28,26 @@ public class VehicleInsuranceVerificationDecisionService {
                 : ocrResult.extractedData();
 
         String policyNumber = normalizeIdentifier(value(data, "policyNumber"));
-        String registrationNumber = normalizeIdentifier(value(data, "registrationNumber"));
+        String registrationNumber = VehicleRegistrationNumberFormat.normalize(value(data, "registrationNumber"));
         String ownerName = normalizeText(value(data, "ownerName"));
         String insuranceCompany = normalizeText(value(data, "insuranceCompany"));
 
         String validUntilText = value(data, "insuranceValidUntil");
         LocalDate extractedValidUntil = parseDate(validUntilText);
+
+        /*
+         * Policy numbers are insurer-specific, so only the vehicle
+         * registration number has a standard format to validate.
+         */
+        if (!registrationNumber.isBlank()
+                && !VehicleRegistrationNumberFormat.isValid(registrationNumber)) {
+
+            return result(
+                    DocumentStatus.REUPLOAD_REQUIRED,
+                    "Vehicle registration number on the insurance document does not match the expected format. Please upload a clearer insurance document.",
+                    data
+            );
+        }
 
         if (policyNumber.isBlank()
                 || registrationNumber.isBlank()
@@ -77,7 +91,7 @@ public class VehicleInsuranceVerificationDecisionService {
 
         boolean matches =
                 policyNumber.equals(normalizeIdentifier(registry.getPolicyNumber()))
-                        && registrationNumber.equals(normalizeIdentifier(registry.getRegistrationNumber()))
+                        && registrationNumber.equals(VehicleRegistrationNumberFormat.normalize(registry.getRegistrationNumber()))
                         && ownerName.equals(normalizeText(registry.getOwnerName()))
                         && insuranceCompany.equals(normalizeText(registry.getInsuranceCompany()))
                         && extractedValidUntil.equals(registry.getInsuranceValidUntil())

@@ -54,6 +54,8 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
 
     private final VehicleInsuranceVerificationRecordRepository vehicleInsuranceVerificationRecordRepository;
 
+    private final DrivingLicenseVerificationRecordRepository drivingLicenseVerificationRecordRepository;
+
     private final DocumentFileValidationService documentFileValidationService;
 
     /**
@@ -317,6 +319,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             fssaiVerificationRecordRepository.deleteById(documentId);
             vehicleInsuranceVerificationRecordRepository.deleteById(documentId);
             vehicleRcVerificationRecordRepository.deleteById(documentId);
+            drivingLicenseVerificationRecordRepository.deleteById(documentId);
 
             /*
              * Database update succeeded.
@@ -386,7 +389,7 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
                     documentType
             );
 
-            throw new IllegalStateException(
+            throw new DuplicateVerificationDocumentException(
                     "Document type " + documentType + " has already been submitted."
             );
         }
@@ -443,7 +446,31 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
                     .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
         }
 
+        if (document.getDocumentType() == DocumentType.DRIVING_LICENSE) {
+            return drivingLicenseVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> verificationMapper.toVerificationDocumentResponse(
+                            document,
+                            toDrivingLicenseExtractedData(record)
+                    ))
+                    .orElseGet(() -> verificationMapper.toVerificationDocumentResponse(document));
+        }
+
         return verificationMapper.toVerificationDocumentResponse(document);
+    }
+
+    private Map<String, Object> toDrivingLicenseExtractedData(DrivingLicenseVerificationRecord record) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "dlNumber", record.getExtractedDlNumber());
+        putIfPresent(data, "name", record.getExtractedName());
+        putIfPresent(data, "dateOfBirth", record.getExtractedDateOfBirth());
+        putIfPresent(data, "address", record.getExtractedAddress());
+        putIfPresent(data, "authorisationToDrive", record.getExtractedAuthorisationToDrive());
+        putIfPresent(data, "validFrom", record.getExtractedValidFrom());
+        putIfPresent(data, "validTo", record.getExtractedValidTo());
+
+        return data;
     }
 
     private Map<String, Object> toGstExtractedData(GstVerificationRecord record) {

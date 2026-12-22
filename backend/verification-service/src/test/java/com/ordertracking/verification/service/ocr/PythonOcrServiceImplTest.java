@@ -34,4 +34,26 @@ class PythonOcrServiceImplTest {
         assertEquals("Mumbai", extracted.get("businessAddress"));
         assertEquals(4, extracted.size());
     }
+
+    @Test
+    void extractsStructuredDrivingLicenseFieldsReturnedByPythonService() throws Exception {
+        JsonNode data = objectMapper.readTree("""
+                {
+                  "dlNumber": "MH-1220110012345",
+                  "name": "RAVI KUMAR",
+                  "dateOfBirth": "18-05-1990",
+                  "address": "Pune",
+                  "authorisationToDrive": "MCWG LMV",
+                  "validFrom": "01-06-2011",
+                  "validTo": "17-05-2031",
+                  "ignored": "not returned"
+                }
+                """);
+
+        Map<String, Object> extracted = ocrService.extractStructuredFields(data, DocumentType.DRIVING_LICENSE);
+
+        assertEquals("MH-1220110012345", extracted.get("dlNumber"));
+        assertEquals("17-05-2031", extracted.get("validTo"));
+        assertEquals(7, extracted.size());
+    }
 }

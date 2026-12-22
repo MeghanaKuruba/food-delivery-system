@@ -14,7 +14,5 @@ public enum DocumentType {
 
     FSSAI,
 
-    BUSINESS_REGISTRATION,
-
     OTHER
 }

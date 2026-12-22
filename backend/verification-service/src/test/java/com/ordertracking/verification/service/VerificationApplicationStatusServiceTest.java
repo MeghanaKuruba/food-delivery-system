@@ -80,7 +80,6 @@ class VerificationApplicationStatusServiceTest {
     private List<VerificationDocument> requiredDocuments(DocumentStatus status) {
         List<VerificationDocument> documents = new ArrayList<>();
         documents.add(document(DocumentType.PAN, status));
-        documents.add(document(DocumentType.BUSINESS_REGISTRATION, status));
         documents.add(document(DocumentType.GST, status));
         documents.add(document(DocumentType.FSSAI, status));
         return documents;

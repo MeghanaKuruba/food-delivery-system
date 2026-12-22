@@ -81,6 +81,30 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock GST Registry Record", ex.getMessage(), request);
     }
 
+    @ExceptionHandler(DuplicateFssaiRegistryRecordException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateFssaiRegistryRecordException(
+            DuplicateFssaiRegistryRecordException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock FSSAI Registry Record", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(DuplicateVehicleRcRegistryRecordException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateVehicleRcRegistryRecordException(
+            DuplicateVehicleRcRegistryRecordException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock Vehicle RC Registry Record", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(DuplicateVehicleInsuranceRegistryRecordException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateVehicleInsuranceRegistryRecordException(
+            DuplicateVehicleInsuranceRegistryRecordException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock Vehicle Insurance Registry Record", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(DuplicateDrivingLicenseRegistryRecordException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateDrivingLicenseRegistryRecordException(
+            DuplicateDrivingLicenseRegistryRecordException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Duplicate Mock Driving License Registry Record", ex.getMessage(), request);
+    }
+
 
     @ExceptionHandler(VerificationDocumentNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleVerificationDocumentNotFoundException(
