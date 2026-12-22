@@ -49,6 +49,8 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
 
     private final VehicleInsuranceVerificationRecordRepository vehicleInsuranceVerificationRecordRepository;
 
+    private final DrivingLicenseVerificationRecordRepository drivingLicenseVerificationRecordRepository;
+
     private final VerificationEngine verificationEngine;
 
     private final VerificationMapper mapper;
@@ -190,6 +192,10 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
             saveVehicleRcVerificationRecord(saved, result);
         }
 
+        if (saved.getDocumentType() == DocumentType.DRIVING_LICENSE) {
+            saveDrivingLicenseVerificationRecord(saved, result);
+        }
+
         applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
         log.info(
@@ -265,6 +271,13 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                         record.setDecisionReason(document.getRejectionReason());
                         record.setCheckedAt(LocalDateTime.now());
                         vehicleRcVerificationRecordRepository.save(record);
+                    });
+            drivingLicenseVerificationRecordRepository.findById(documentId)
+                    .ifPresent(record -> {
+                        record.setDecision(decision);
+                        record.setDecisionReason(document.getRejectionReason());
+                        record.setCheckedAt(LocalDateTime.now());
+                        drivingLicenseVerificationRecordRepository.save(record);
                     });
                 applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
@@ -493,7 +506,66 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                     .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
         }
 
+        if (document.getDocumentType() == DocumentType.DRIVING_LICENSE) {
+            return drivingLicenseVerificationRecordRepository
+                    .findById(document.getDocumentId())
+                    .map(record -> mapper.toVerificationDocumentResponse(
+                            document,
+                            toDrivingLicenseExtractedData(record)
+                    ))
+                    .orElseGet(() -> mapper.toVerificationDocumentResponse(document));
+        }
+
         return mapper.toVerificationDocumentResponse(document);
+    }
+
+    private void saveDrivingLicenseVerificationRecord(
+            VerificationDocument document,
+            VerificationResult result
+    ) {
+        Map<String, Object> data = result.extractedData() == null
+                ? Map.of()
+                : result.extractedData();
+
+        DrivingLicenseVerificationRecord record =
+                drivingLicenseVerificationRecordRepository
+                        .findById(document.getDocumentId())
+                        .orElseGet(() -> DrivingLicenseVerificationRecord.builder()
+                                .verificationDocument(document)
+                                .build());
+
+        record.setVerificationDocument(document);
+
+        record.setExtractedDlNumber(value(data, "dlNumber"));
+        record.setExtractedName(value(data, "name"));
+        record.setExtractedDateOfBirth(parseDate(value(data, "dateOfBirth")));
+        record.setExtractedAddress(value(data, "address"));
+        record.setExtractedAuthorisationToDrive(value(data, "authorisationToDrive"));
+        record.setExtractedValidFrom(parseDate(value(data, "validFrom")));
+        record.setExtractedValidTo(parseDate(value(data, "validTo")));
+
+        record.setRegistryMatched(result.status() == DocumentStatus.VERIFIED);
+        record.setDecision(result.status());
+        record.setDecisionReason(result.reason());
+        record.setCheckedAt(LocalDateTime.now());
+
+        drivingLicenseVerificationRecordRepository.save(record);
+    }
+
+    private Map<String, Object> toDrivingLicenseExtractedData(
+            DrivingLicenseVerificationRecord record
+    ) {
+        Map<String, Object> data = new HashMap<>();
+
+        putIfPresent(data, "dlNumber", record.getExtractedDlNumber());
+        putIfPresent(data, "name", record.getExtractedName());
+        putIfPresent(data, "dateOfBirth", record.getExtractedDateOfBirth());
+        putIfPresent(data, "address", record.getExtractedAddress());
+        putIfPresent(data, "authorisationToDrive", record.getExtractedAuthorisationToDrive());
+        putIfPresent(data, "validFrom", record.getExtractedValidFrom());
+        putIfPresent(data, "validTo", record.getExtractedValidTo());
+
+        return data;
     }
 
     private void saveVehicleInsuranceVerificationRecord(

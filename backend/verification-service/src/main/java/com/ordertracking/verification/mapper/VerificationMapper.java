@@ -111,8 +111,6 @@ public class VerificationMapper {
 
             case FSSAI -> "FSSAI";
 
-            case BUSINESS_REGISTRATION -> "BR";
-
             case OTHER -> "DOC";
         };
     }

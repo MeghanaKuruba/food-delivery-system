@@ -28,6 +28,8 @@ public class VerificationEngineImpl implements VerificationEngine {
 
     private final VehicleInsuranceVerificationDecisionService vehicleInsuranceVerificationDecisionService;
 
+    private final DrivingLicenseVerificationDecisionService drivingLicenseVerificationDecisionService;
+
     @Override
     public VerificationResult verify(VerificationDocument document) {
         log.info(
@@ -70,6 +72,10 @@ public class VerificationEngineImpl implements VerificationEngine {
 
         if (document.getDocumentType() == DocumentType.VEHICLE_RC) {
             return vehicleRcVerificationDecisionService.decide(ocrResult);
+        }
+
+        if (document.getDocumentType() == DocumentType.DRIVING_LICENSE) {
+            return drivingLicenseVerificationDecisionService.decide(ocrResult);
         }
 
         log.info(

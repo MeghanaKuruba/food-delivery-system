@@ -3,6 +3,7 @@ package com.ordertracking.verification.service;
 import com.ordertracking.verification.dto.MockVehicleInsuranceRegistryRequest;
 import com.ordertracking.verification.dto.MockVehicleInsuranceRegistryResponse;
 import com.ordertracking.verification.entity.MockVehicleInsuranceRegistryRecord;
+import com.ordertracking.verification.exception.DuplicateVehicleInsuranceRegistryRecordException;
 import com.ordertracking.verification.repository.MockVehicleInsuranceRegistryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,7 +25,7 @@ public class MockVehicleInsuranceRegistryService {
         String policyNumber = normalize(request.getPolicyNumber());
 
         if (repository.existsById(policyNumber)) {
-            throw new IllegalStateException(
+            throw new DuplicateVehicleInsuranceRegistryRecordException(
                     "A mock insurance registry record already exists for this policy number."
             );
         }
