@@ -486,9 +486,11 @@ flowchart TD
 | PAN | Format `AAAAA9999A`, name, father's name and DOB matched with registry |
 | GST | GSTIN format, legal name matched with registry |
 | FSSAI | 14-digit licence, business name, validity date, active status |
-| Vehicle RC | Registration, owner, chassis and engine numbers (+ class, fuel, make, model when available), active status |
-| Vehicle Insurance | Policy, registration, owner, insurer, validity (+ optional vehicle details), active status |
-| Driving Licence | OCR extraction available. Automated decision rules are in progress, so these documents currently go to manual review |
+| Vehicle RC | Registration number format (e.g. `MH12AB1234`, BH series), owner, chassis and engine numbers (+ class, fuel, make, model when available), active status |
+| Vehicle Insurance | Registration number format, policy, registration, owner, insurer, validity (+ optional vehicle details), active status |
+| Driving Licence | Licence number format (2 letters + 13 digits, e.g. `MH1220110012345`), name, DOB and validity matched with registry (+ issue date and vehicle classes when available), expiry, active status |
+
+Adding the same number to a mock registry twice returns `409 Conflict`, and so does uploading the same document type twice to one application.
 
 ---
 
@@ -804,6 +806,13 @@ curl -X POST localhost:8088/verifications/1/documents -F documentType=PAN -F doc
 curl -X POST localhost:8088/verifications/documents/<documentId>/verify
 ```
 
+Other registries are seeded the same way: `/verifications/mock-registry/{gst|fssai|vehicle-rc|vehicle-insurance|driving-license}`. For example, a driving licence for a delivery partner:
+
+```bash
+curl -X POST localhost:8088/verifications/mock-registry/driving-license -H "Content-Type: application/json" \
+  -d '{"dlNumber":"MH12 20110012345","name":"RAVI KUMAR","dateOfBirth":"1990-05-18","authorisationToDrive":"MCWG, LMV","validFrom":"2011-06-01","validTo":"2031-05-17"}'
+```
+
 > Live tracking: open `frontend/tracking-test.html` in a browser. It subscribes to `/topic/orders/2`, so change the order ID in the file if needed.
 
 ---
@@ -848,7 +857,8 @@ cd backend\<service-name>
 | Delivery stays `SEARCHING_FOR_PARTNER` then `DELIVERY_EXCEPTION` | No partner is active. Call `PUT /api/delivery-partners/activate/{id}` |
 | Payment becomes `EXPIRED` quickly | `payment.expiry.expiry-minutes` is `1` for development |
 | Webhook returns 401 | Webhook secret mismatch between Razorpay dashboard and config |
-| Verification document goes to `MANUAL_REVIEW` | OCR service not running, image unclear, registry not seeded, or the document type has no automated rules yet |
+| Verification document goes to `MANUAL_REVIEW` | OCR service not running, image unclear, registry not seeded, or extracted details don't match the registry |
+| Verification document goes to `REUPLOAD_REQUIRED` | The document number read by OCR has the wrong format (usually a blurry image) |
 | PDF upload fails OCR | Only JPG/PNG are supported by OCR currently |
 | Data disappeared | H2 is in-memory, so restarting a service clears its data |
 | Port already in use | Another instance is running. Stop it or change `server.port` |
@@ -863,7 +873,7 @@ This is a learning project under active development. Known gaps:
 - In-memory H2 databases, so data is reset on restart.
 - Service URLs are hard-coded to `localhost` (no service discovery or config server).
 - Kafka consumers do not use dead-letter topics yet.
-- Driving Licence automated verification rules and PDF OCR are in progress.
+- PDF OCR is not supported yet (JPG/PNG only).
 - Verification results are not yet linked to restaurant / delivery-partner activation.
 
 ---
@@ -872,7 +882,8 @@ This is a learning project under active development. Known gaps:
 
 - [ ] API Gateway with central JWT validation
 - [ ] Notification service (email / SMS / push)
-- [ ] Driving Licence verification rules + registry
+- [x] Driving Licence verification rules + registry
+- [ ] PDF support in the OCR service
 - [ ] Publish verification results as events (activate partners/restaurants automatically)
 - [ ] MySQL / PostgreSQL with migrations
 - [ ] Docker & Docker Compose for one-command startup
