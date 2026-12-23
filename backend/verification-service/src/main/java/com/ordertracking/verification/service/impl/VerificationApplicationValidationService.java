@@ -4,6 +4,7 @@ import com.ordertracking.verification.config.VerificationDocumentRequirement;
 import com.ordertracking.verification.entity.VerificationApplication;
 import com.ordertracking.verification.entity.VerificationDocument;
 import com.ordertracking.verification.enums.ApplicantType;
+import com.ordertracking.verification.enums.DocumentStatus;
 import com.ordertracking.verification.enums.DocumentType;
 import com.ordertracking.verification.enums.VerificationStatus;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,13 @@ import java.util.stream.Collectors;
 
 @Service
 public class VerificationApplicationValidationService {
+
+    private static final Set<DocumentStatus> REUPLOAD_STATUSES = EnumSet.of(
+            DocumentStatus.REUPLOAD_REQUIRED,
+            DocumentStatus.EXPIRED,
+            DocumentStatus.INVALID,
+            DocumentStatus.MISMATCH
+    );
 
     public void validateRequiredDocuments(VerificationApplication application) {
 
@@ -58,11 +66,44 @@ public class VerificationApplicationValidationService {
 
     public void validateApplicationCanBeSubmitted(VerificationApplication application) {
 
-        if (application.getStatus() != VerificationStatus.PENDING
-            && application.getStatus() != VerificationStatus.ACTION_REQUIRED) {
-
+        if (application.getStatus() == VerificationStatus.REJECTED) {
             throw new IllegalStateException(
-                    "Verification application cannot be submitted in its current status."
+                    "Verification application has been rejected and cannot be resubmitted."
+            );
+        }
+
+        if (application.getStatus() == VerificationStatus.VERIFIED) {
+            throw new IllegalStateException(
+                    "Verification application is already verified."
+            );
+        }
+
+        Set<DocumentType> documentsToReupload =
+                application.getDocuments()
+                        .stream()
+                        .filter(document -> REUPLOAD_STATUSES.contains(document.getStatus()))
+                        .map(VerificationDocument::getDocumentType)
+                        .collect(Collectors.toSet());
+
+        if (!documentsToReupload.isEmpty()) {
+            throw new IllegalStateException(
+                    "Please re-upload the following documents before submitting: "
+                            + documentsToReupload
+            );
+        }
+
+        /*
+         * Only newly uploaded or re-uploaded documents are verified on submit.
+         * This also blocks a second submit while verification is still running.
+         */
+        boolean hasNewDocuments =
+                application.getDocuments()
+                        .stream()
+                        .anyMatch(document -> document.getStatus() == DocumentStatus.UPLOADED);
+
+        if (!hasNewDocuments) {
+            throw new IllegalStateException(
+                    "There are no new documents to submit. Upload or re-upload documents first."
             );
         }
     }
