@@ -56,7 +56,8 @@ public class DocumentStatusTransitionServiceImpl implements DocumentStatusTransi
                  INVALID,
                  MISMATCH,
                  REUPLOAD_REQUIRED ->
-                    newStatus == DocumentStatus.UNDER_REVIEW;
+                    newStatus == DocumentStatus.UPLOADED
+                            || newStatus == DocumentStatus.UNDER_REVIEW;
 
             /*
              * Manual review is resolved by the verification

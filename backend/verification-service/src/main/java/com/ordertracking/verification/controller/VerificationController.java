@@ -18,7 +18,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
-import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -186,22 +185,20 @@ public class VerificationController {
     }
 
     /**
-     * Update a verification document by its ID.
+     * Re-upload a verification document by its ID.
      *
-     * @param documentId     the ID of the verification document
-     * @param documentNumber the number of the document
-     * @param issuedAt       the issue date of the document (optional)
-     * @param expiryDate     the expiry date of the document (optional)
-     * @param document       the new document file (optional)
+     * @param documentId the ID of the verification document
+     * @param document   the new document file
      * @return ResponseEntity containing the updated verification document response
      */
     @Operation(
-            summary = "Update verification document",
-            description = "Updates document metadata and uploads a replacement document."
+            summary = "Re-upload verification document",
+            description = "Replaces the file of a document in REUPLOAD_REQUIRED or EXPIRED status. "
+                    + "The document goes back to UPLOADED and is verified when the application is submitted again."
     )
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Document updated successfully"),
-            @ApiResponse(responseCode = "400", description = "Invalid input"),
+            @ApiResponse(responseCode = "200", description = "Document re-uploaded successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid file or document cannot be re-uploaded in its current status"),
             @ApiResponse(responseCode = "404", description = "Document not found")
     })
     @PutMapping(
@@ -212,26 +209,10 @@ public class VerificationController {
             @Parameter(description = "Document ID")
             @PathVariable String documentId,
 
-            @Parameter(description = "Document Number", example = "123456")
-            @RequestParam("documentNumber") String documentNumber,
-
-            @Parameter(description = "Issue Date", example = "2025-01-01")
-            @RequestParam(required = false) LocalDate issuedAt,
-
-            @Parameter(description = "Expiry Date", example = "2035-01-01")
-            @RequestParam(required = false) LocalDate expiryDate,
-
             @RequestPart("document")
             MultipartFile document) {
 
-        UpdateVerificationDocumentRequest request =
-                UpdateVerificationDocumentRequest.builder()
-                        .documentNumber(documentNumber)
-                        .issuedAt(issuedAt)
-                        .expiryDate(expiryDate)
-                        .build();
-
-        return ResponseEntity.ok(verificationDocumentService.updateDocument(documentId, request, document));
+        return ResponseEntity.ok(verificationDocumentService.updateDocument(documentId, document));
     }
 
     /**
@@ -241,8 +222,9 @@ public class VerificationController {
      * @return ResponseEntity containing the verification document response after verification
      */
     @Operation(
-            summary = "Verify document",
-            description = "Performs verification of a submitted document and updates its verification status."
+            summary = "Retry document verification",
+            description = "Documents are verified automatically in the background after the application is submitted. "
+                    + "Use this only to retry a document that is still UNDER_REVIEW (e.g. background verification failed)."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Document verification processed successfully"),
@@ -271,9 +253,21 @@ public class VerificationController {
         );
     }
 
+    @Operation(
+            summary = "Submit verification application",
+            description = "Call after all required documents are uploaded. Moves newly uploaded documents to UNDER_REVIEW "
+                    + "and starts verification in the background. Poll the document/application GET endpoints for the result."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "202", description = "Application submitted, verification started"),
+            @ApiResponse(responseCode = "400", description = "Required documents missing, documents need re-upload, or nothing new to submit"),
+            @ApiResponse(responseCode = "404", description = "Application not found")
+    })
     @PostMapping("/{applicationId}/submit")
     public ResponseEntity<VerificationApplicationResponse> submitApplication(@PathVariable Long applicationId) {
 
-        return ResponseEntity.ok(verificationService.submitApplication(applicationId));
+        return ResponseEntity
+                .status(HttpStatus.ACCEPTED)
+                .body(verificationService.submitApplication(applicationId));
     }
 }

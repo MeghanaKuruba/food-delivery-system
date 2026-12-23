@@ -1,7 +1,6 @@
 package com.ordertracking.verification.service.impl;
 
 import com.ordertracking.verification.dto.SubmitVerificationDocumentRequest;
-import com.ordertracking.verification.dto.UpdateVerificationDocumentRequest;
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
 import com.ordertracking.verification.entity.*;
 import com.ordertracking.verification.enums.DocumentStatus;
@@ -12,6 +11,7 @@ import com.ordertracking.verification.exception.VerificationDocumentNotFoundExce
 import com.ordertracking.verification.mapper.VerificationMapper;
 import com.ordertracking.verification.repository.*;
 import com.ordertracking.verification.service.DocumentStatusTransitionService;
+import com.ordertracking.verification.service.VerificationApplicationStatusService;
 import com.ordertracking.verification.service.VerificationApplicationValidationService;
 import com.ordertracking.verification.service.VerificationDocumentService;
 import com.ordertracking.verification.service.storage.DocumentFileValidationService;
@@ -57,6 +57,8 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
     private final DrivingLicenseVerificationRecordRepository drivingLicenseVerificationRecordRepository;
 
     private final DocumentFileValidationService documentFileValidationService;
+
+    private final VerificationApplicationStatusService applicationStatusService;
 
     /**
      * Submits a verification document for a specific application.
@@ -220,18 +222,17 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
     }
 
     /**
-     * Updates an existing verification document.
+     * Re-uploads (replaces) the file of an existing verification document.
+     * The details are read from the new image by OCR when the application is submitted again.
      *
      * @param documentId The ID of the verification document to update.
-     * @param request    The request containing updated document details.
      * @param document   The new document file to upload.
      * @return A response containing the updated document's details.
      * @throws VerificationDocumentNotFoundException If the document does not exist.
-     * @throws IllegalStateException                  If the document cannot be updated in its current status.
-     * @throws DuplicateVerificationDocumentException If a document with the same number already exists.
+     * @throws IllegalStateException                  If the document cannot be re-uploaded in its current status.
      */
     @Override
-    public VerificationDocumentResponse updateDocument(String documentId, UpdateVerificationDocumentRequest request, MultipartFile document) {
+    public VerificationDocumentResponse updateDocument(String documentId, MultipartFile document) {
 
         VerificationDocument existingDocument = documentRepository.findById(documentId)
                         .orElseThrow(() -> {
@@ -257,10 +258,10 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
         /*
          * A document can only be re-uploaded when
          * verification has explicitly requested it
-         * or the document has been rejected.
+         * or the document has expired. REJECTED is final.
          */
         if (currentStatus != DocumentStatus.REUPLOAD_REQUIRED
-                && currentStatus != DocumentStatus.REJECTED) {
+                && currentStatus != DocumentStatus.EXPIRED) {
 
             log.warn(
                     "Document update not allowed for current status. documentId={}, status={}",
@@ -269,7 +270,8 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             );
 
             throw new IllegalStateException(
-                    "Document cannot be updated in its current status."
+                    "Document can only be re-uploaded when its status is REUPLOAD_REQUIRED or EXPIRED. Current status: "
+                            + currentStatus + "."
             );
         }
 
@@ -303,9 +305,10 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             existingDocument.setDocumentUrl(newStorageReference);
 
             /*
-             * A re-upload starts the verification process again.
+             * A re-uploaded document waits for the applicant to
+             * submit the application again, like a new upload.
              */
-            documentStatusTransitionService.transition(existingDocument, DocumentStatus.UNDER_REVIEW);
+            documentStatusTransitionService.transition(existingDocument, DocumentStatus.UPLOADED);
 
             existingDocument.setRejectionReason(null);
 
@@ -320,6 +323,8 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
             vehicleInsuranceVerificationRecordRepository.deleteById(documentId);
             vehicleRcVerificationRecordRepository.deleteById(documentId);
             drivingLicenseVerificationRecordRepository.deleteById(documentId);
+
+            applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
             /*
              * Database update succeeded.

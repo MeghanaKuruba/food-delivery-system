@@ -58,46 +58,6 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
 
     @Override
     @Transactional
-    public void verifyDocuments(Long applicationId) {
-
-        log.info(
-                "Starting verification for application. applicationId={}",
-                applicationId
-        );
-
-        List<VerificationDocument> documents =
-                documentRepository.findByVerificationApplicationId(
-                        applicationId
-                );
-
-        if (documents.isEmpty()) {
-
-            log.warn(
-                    "No documents found for verification application. applicationId={}",
-                    applicationId
-            );
-
-            throw new IllegalStateException(
-                    "No verification documents found."
-            );
-        }
-
-        for (VerificationDocument document : documents) {
-                        if (isProcessable(document.getStatus())) {
-                                verifyDocument(document.getDocumentId());
-                        }
-        }
-
-                applicationStatusService.refreshStatus(applicationId);
-
-        log.info(
-                "Document verification processing completed. applicationId={}",
-                applicationId
-        );
-    }
-
-    @Override
-    @Transactional
     public VerificationDocumentResponse verifyDocument(String documentId) {
 
         log.info(
@@ -126,9 +86,14 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
         }
 
 
-        if (!isProcessable(document.getStatus())) {
+        /*
+         * Only submitted documents (UNDER_REVIEW) are verified. Newly uploaded
+         * or re-uploaded documents are verified when the application is submitted.
+         */
+        if (document.getStatus() != DocumentStatus.UNDER_REVIEW) {
             throw new IllegalStateException(
-                    "Document cannot be verified from status " + document.getStatus() + "."
+                    "Document cannot be verified from status " + document.getStatus()
+                            + ". Submit the application to start verification."
             );
         }
 
@@ -282,14 +247,6 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                 applicationStatusService.refreshStatus(saved.getVerificationApplication().getId());
 
                 return toResponse(saved);
-        }
-
-        private boolean isProcessable(DocumentStatus status) {
-                return status == DocumentStatus.UPLOADED
-                                || status == DocumentStatus.UNDER_REVIEW
-                                || status == DocumentStatus.REUPLOAD_REQUIRED
-                                || status == DocumentStatus.INVALID
-                                || status == DocumentStatus.EXPIRED;
         }
 
         private void savePanVerificationRecord(VerificationDocument document, VerificationResult result) {

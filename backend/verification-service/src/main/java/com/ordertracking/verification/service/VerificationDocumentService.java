@@ -1,7 +1,6 @@
 package com.ordertracking.verification.service;
 
 import com.ordertracking.verification.dto.SubmitVerificationDocumentRequest;
-import com.ordertracking.verification.dto.UpdateVerificationDocumentRequest;
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -15,5 +14,5 @@ public interface VerificationDocumentService {
 
     List<VerificationDocumentResponse> getDocuments(Long applicationId);
 
-    VerificationDocumentResponse updateDocument(String documentId, UpdateVerificationDocumentRequest request, MultipartFile document);
+    VerificationDocumentResponse updateDocument(String documentId, MultipartFile document);
 }

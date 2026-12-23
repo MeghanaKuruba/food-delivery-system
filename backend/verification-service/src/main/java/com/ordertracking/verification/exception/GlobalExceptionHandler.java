@@ -51,6 +51,11 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, "Invalid Request", ex.getMessage(), request);
     }
 
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalStateException(IllegalStateException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, "Invalid Request", ex.getMessage(), request);
+    }
+
     @ExceptionHandler(InvalidDocumentStatusTransitionException.class)
     public ResponseEntity<ErrorResponse> handleInvalidDocumentStatusTransitionException(
             InvalidDocumentStatusTransitionException ex, HttpServletRequest request) {

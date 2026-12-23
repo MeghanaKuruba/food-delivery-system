@@ -3,15 +3,20 @@ package com.ordertracking.verification.service.impl;
 import com.ordertracking.verification.dto.CreateVerificationApplicationRequest;
 import com.ordertracking.verification.dto.VerificationApplicationResponse;
 import com.ordertracking.verification.entity.VerificationApplication;
-import com.ordertracking.verification.enums.VerificationStatus;
+import com.ordertracking.verification.entity.VerificationDocument;
+import com.ordertracking.verification.enums.DocumentStatus;
+import com.ordertracking.verification.event.ApplicationSubmittedEvent;
 import com.ordertracking.verification.exception.VerificationApplicationNotFoundException;
 import com.ordertracking.verification.mapper.VerificationMapper;
 import com.ordertracking.verification.repository.VerificationApplicationRepository;
+import com.ordertracking.verification.repository.VerificationDocumentRepository;
+import com.ordertracking.verification.service.DocumentStatusTransitionService;
+import com.ordertracking.verification.service.VerificationApplicationStatusService;
 import com.ordertracking.verification.service.VerificationApplicationValidationService;
-import com.ordertracking.verification.service.VerificationDocumentVerificationService;
 import com.ordertracking.verification.service.VerificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +33,13 @@ public class VerificationServiceImpl implements VerificationService {
 
     private final VerificationApplicationValidationService verificationApplicationValidationService;
 
-    private final VerificationDocumentVerificationService verificationDocumentVerificationService;
+    private final VerificationDocumentRepository documentRepository;
+
+    private final DocumentStatusTransitionService documentStatusTransitionService;
+
+    private final VerificationApplicationStatusService applicationStatusService;
+
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     public VerificationApplicationResponse createApplication(CreateVerificationApplicationRequest request) {
@@ -129,26 +140,41 @@ public class VerificationServiceImpl implements VerificationService {
                             );
                         });
 
-        verificationApplicationValidationService.validateApplicationCanBeSubmitted(application);
-
         verificationApplicationValidationService.validateRequiredDocuments(application);
 
-        application.setStatus(VerificationStatus.UNDER_REVIEW);
+        verificationApplicationValidationService.validateApplicationCanBeSubmitted(application);
 
-        VerificationApplication saved = applicationRepository.save(application);
+        List<VerificationDocument> documentsToVerify =
+                application.getDocuments()
+                        .stream()
+                        .filter(document -> document.getStatus() == DocumentStatus.UPLOADED)
+                        .toList();
 
-        log.info(
-                "Verification application submitted successfully. applicationId={}, status={}",
-                saved.getId(),
-                saved.getStatus()
+        documentsToVerify.forEach(document ->
+                documentStatusTransitionService.transition(document, DocumentStatus.UNDER_REVIEW)
         );
 
-        verificationDocumentVerificationService.verifyDocuments(saved.getId());
+        documentRepository.saveAll(documentsToVerify);
 
-        VerificationApplication updated = applicationRepository.findById(saved.getId())
-                .orElseThrow(() -> new VerificationApplicationNotFoundException(
-                        "Verification application not found after processing."
-                ));
+        VerificationApplication updated = applicationStatusService.refreshStatus(applicationId);
+
+        List<String> documentIds = documentsToVerify.stream()
+                .map(VerificationDocument::getDocumentId)
+                .toList();
+
+        /*
+         * Verification itself runs in the background after this
+         * transaction commits (see ApplicationSubmittedListener).
+         */
+        eventPublisher.publishEvent(new ApplicationSubmittedEvent(applicationId, documentIds));
+
+        log.info(
+                "Verification application submitted. Background verification scheduled. applicationId={}, status={}, documentIds={}",
+                updated.getId(),
+                updated.getStatus(),
+                documentIds
+        );
+
         return verificationMapper.toVerificationAppResponse(updated);
     }
 }

@@ -115,6 +115,7 @@ Before restaurant owners and delivery partners can operate, they go through **KY
 ### Verification (KYC) & OCR
 - Verification applications for restaurant owners and delivery partners, each with its own required documents
 - Document upload with real content-type detection (Apache Tika), re-upload support
+- Verification starts when the applicant submits the application and runs asynchronously in the background (`202 Accepted`)
 - Document status lifecycle with controlled transitions
 - **Python OCR microservice (PaddleOCR)** that extracts structured fields from PAN, GST, FSSAI, Driving Licence, Vehicle RC and Vehicle Insurance images
 - Automated decisions per document: format validation, expiry checks and **mock government registry** matching
@@ -445,23 +446,38 @@ sequenceDiagram
     actor RV as Reviewer
 
     A->>V: POST /verifications (authUserId, applicantType)
-    A->>V: POST /verifications/{appId}/documents (file + documentType)
-    V->>V: Validate type is required, real file type (Tika), store file (UPLOADED)
-    A->>V: POST /verifications/{appId}/submit (or /documents/{id}/verify)
-    V->>V: Document UNDER_REVIEW
-    V->>O: POST /api/v1/ocr/extract (document_type, file)
-    O-->>V: Extracted fields (e.g. PAN number, name, DOB)
-    V->>V: Format validation (regex), expiry checks
-    V->>M: Look up registry record
-    V->>V: Decide VERIFIED / EXPIRED / REJECTED / REUPLOAD_REQUIRED / MANUAL_REVIEW
-    V->>V: Recalculate application status
+    loop each required document
+        A->>V: POST /verifications/{appId}/documents (file + documentType)
+        V-->>A: 201, document UPLOADED (no verification yet)
+    end
+    A->>V: POST /verifications/{appId}/submit
+    V->>V: Check all required documents uploaded, move new documents to UNDER_REVIEW
+    V-->>A: 202 Accepted, application UNDER_REVIEW
+    Note over V: Background thread (after the submit is saved)
+    loop each submitted document
+        V->>O: POST /api/v1/ocr/extract (document_type, file)
+        O-->>V: Extracted fields (e.g. PAN number, name, DOB)
+        V->>V: Format validation (regex), expiry checks
+        V->>M: Look up registry record
+        V->>V: Decide VERIFIED / EXPIRED / REJECTED / REUPLOAD_REQUIRED / MANUAL_REVIEW
+        V->>V: Recalculate application status
+    end
+    A->>V: GET /verifications/{appId}/documents (check results)
     opt Document needs a human
         RV->>V: POST /verifications/documents/{id}/review-decision
     end
-    opt Re-upload requested
-        A->>V: PUT /verifications/documents/{id} (new file)
+    opt Re-upload requested (REUPLOAD_REQUIRED or EXPIRED)
+        A->>V: PUT /verifications/documents/{id} (new file only)
+        V-->>A: document back to UPLOADED
+        A->>V: POST /verifications/{appId}/submit (verifies the re-uploaded document)
     end
 ```
+
+- **Upload** only stores and validates the file. Nothing is verified until the applicant clicks **Submit**.
+- **Submit** returns immediately (`202 Accepted`). Verification (OCR + registry check) runs in the background, and each document's status is updated when its check finishes.
+- Submit is refused (`400`) if a required document is missing, a document still needs re-upload, or there is nothing new to verify (for example, submitting twice).
+- **Re-upload** takes only the new file. Its details are read from the image by OCR, never typed in, and the document is verified on the next Submit.
+- `POST /verifications/documents/{id}/verify` is only a manual retry, for a document stuck in `UNDER_REVIEW`.
 
 ```mermaid
 flowchart TD
@@ -537,15 +553,15 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> UPLOADED
-    UPLOADED --> UNDER_REVIEW
+    [*] --> UPLOADED: upload
+    UPLOADED --> UNDER_REVIEW: application submitted
     UNDER_REVIEW --> VERIFIED
     UNDER_REVIEW --> EXPIRED
     UNDER_REVIEW --> REJECTED
     UNDER_REVIEW --> REUPLOAD_REQUIRED
     UNDER_REVIEW --> MANUAL_REVIEW
-    EXPIRED --> UNDER_REVIEW: re-upload
-    REUPLOAD_REQUIRED --> UNDER_REVIEW: re-upload
+    EXPIRED --> UPLOADED: re-upload
+    REUPLOAD_REQUIRED --> UPLOADED: re-upload
     MANUAL_REVIEW --> VERIFIED: reviewer approves
     MANUAL_REVIEW --> REUPLOAD_REQUIRED: reviewer asks again
     MANUAL_REVIEW --> REJECTED: reviewer rejects
@@ -799,11 +815,19 @@ curl localhost:8082/api/orders/1
 # seed the mock registry (in-memory, so repeat after every restart)
 curl -X POST localhost:8088/verifications/mock-registry/pan -H "Content-Type: application/json" \
   -d '{"panNumber":"ABCDE1234F","fullName":"TEST USER","fatherName":"TEST FATHER","dateOfBirth":"01/01/1990"}'
-# create an application, upload, verify
+# create an application and upload ALL required documents (status: UPLOADED)
 curl -X POST localhost:8088/verifications -H "Content-Type: application/json" \
   -d '{"authUserId":1,"applicantType":"RESTAURANT_OWNER"}'
 curl -X POST localhost:8088/verifications/1/documents -F documentType=PAN -F document=@pan.jpg
-curl -X POST localhost:8088/verifications/documents/<documentId>/verify
+curl -X POST localhost:8088/verifications/1/documents -F documentType=GST -F document=@gst.jpg
+curl -X POST localhost:8088/verifications/1/documents -F documentType=FSSAI -F document=@fssai.jpg
+# submit: returns 202 immediately, verification runs in the background
+curl -X POST localhost:8088/verifications/1/submit
+# check the results after a few seconds
+curl localhost:8088/verifications/1/documents
+# if a document comes back REUPLOAD_REQUIRED / EXPIRED: re-upload the file, then submit again
+curl -X PUT localhost:8088/verifications/documents/<documentId> -F document=@pan-clear.jpg
+curl -X POST localhost:8088/verifications/1/submit
 ```
 
 Other registries are seeded the same way: `/verifications/mock-registry/{gst|fssai|vehicle-rc|vehicle-insurance|driving-license}`. For example, a driving licence for a delivery partner:
