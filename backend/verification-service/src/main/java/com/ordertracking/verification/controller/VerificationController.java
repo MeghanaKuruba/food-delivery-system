@@ -6,6 +6,8 @@ import com.ordertracking.verification.service.VerificationDocumentVerificationSe
 import com.ordertracking.verification.service.VerificationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -239,6 +241,11 @@ public class VerificationController {
         return ResponseEntity.ok(verificationDocumentVerificationService.verifyDocument(documentId));
     }
 
+    @Operation(
+            summary = "Reviewer decision for a MANUAL_REVIEW document",
+            description = "decision: VERIFIED, REUPLOAD_REQUIRED or REJECTED (reason required unless VERIFIED). "
+                    + "TODO(security): restrict to ADMIN via JWT and take reviewedBy from the token."
+    )
     @PostMapping("/documents/{documentId}/review-decision")
     public ResponseEntity<VerificationDocumentResponse> resolveManualReview(
                         @PathVariable String documentId,
@@ -248,9 +255,28 @@ public class VerificationController {
                 verificationDocumentVerificationService.resolveManualReview(
                         documentId,
                         request.getDecision(),
-                        request.getReason()
+                        request.getReason(),
+                        request.getReviewedBy()
                 )
         );
+    }
+
+    @Operation(
+            summary = "View the uploaded document file",
+            description = "Streams the stored image/PDF so a reviewer can see it in the browser. "
+                    + "TODO(security): restrict to the document owner and ADMIN via JWT."
+    )
+    @GetMapping("/documents/{documentId}/file")
+    public ResponseEntity<InputStreamResource> getDocumentFile(
+            @Parameter(description = "Document ID")
+            @PathVariable String documentId) {
+
+        DocumentFile file = verificationDocumentService.getDocumentFile(documentId);
+
+        return ResponseEntity.ok()
+                .contentType(file.contentType())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + file.fileName() + "\"")
+                .body(new InputStreamResource(file.content()));
     }
 
     @Operation(

@@ -3,6 +3,11 @@ server:
 spring:
   application:
     name: auth-service
+
+  # Put real admin credentials in the git-ignored application-local.yaml
+  profiles:
+    active: local
+
   security:
     user:
       name: admin
@@ -36,3 +41,12 @@ management:
     web:
       exposure:
         include: health,info
+
+# Platform ADMIN (KYC reviewer) created on startup if it does not exist.
+# Never commit real values: set them in application-local.yaml or as env vars.
+admin:
+  bootstrap:
+    name: Platform Admin
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+    phone-number: ${ADMIN_PHONE:9000000000}

@@ -41,3 +41,6 @@ verification:
     provider: python
     url: ${OCR_SERVICE_URL:http://localhost:8089/api/v1/ocr/extract}
     language: eng
+  review:
+    # UNDER_REVIEW documents older than this appear in the review queue as "stuck"
+    stuck-after-minutes: 5

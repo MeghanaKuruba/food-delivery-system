@@ -7,6 +7,8 @@ import com.ordertracking.verification.service.DocumentStatusTransitionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+
 @Service
 @Slf4j
 public class DocumentStatusTransitionServiceImpl implements DocumentStatusTransitionService {
@@ -106,6 +108,9 @@ public class DocumentStatusTransitionServiceImpl implements DocumentStatusTransi
     @Override
     public void transition(VerificationDocument document, DocumentStatus targetStatus) {
         validateTransition(document.getStatus(), targetStatus);
+        if (document.getStatus() != targetStatus) {
+            document.setStatusChangedAt(LocalDateTime.now());
+        }
         document.setStatus(targetStatus);
     }
 

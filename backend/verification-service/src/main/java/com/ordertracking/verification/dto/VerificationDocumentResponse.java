@@ -32,6 +32,10 @@ public class VerificationDocumentResponse {
 
     private LocalDateTime verifiedAt;
 
+    private String reviewedBy;
+
+    private LocalDateTime reviewedAt;
+
     @JsonInclude(value = JsonInclude.Include.NON_NULL, content = JsonInclude.Include.NON_NULL)
     private Map<String, Object> extractedData;
 }

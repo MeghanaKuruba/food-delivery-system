@@ -33,6 +33,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -90,6 +91,52 @@ class SubmitTriggeredVerificationIntegrationTest {
 
         mockMvc.perform(post("/verifications/{id}/submit", applicationId))
                 .andExpect(status().isBadRequest());
+
+        reviewerApprovesEveryDocument(applicationId, documentIds);
+    }
+
+    /*
+     * Reviewer path: find the documents in the queue, open the file and the
+     * review details, approve them, and the application becomes VERIFIED.
+     */
+    private void reviewerApprovesEveryDocument(long applicationId, List<String> documentIds) throws Exception {
+        JsonNode queue = json(mockMvc.perform(get("/verifications/admin/review-queue").param("size", "100"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        List<String> queuedIds = new ArrayList<>();
+        queue.get("items").forEach(item -> queuedIds.add(item.get("documentId").asText()));
+        assertTrue(queuedIds.containsAll(documentIds));
+
+        for (String documentId : documentIds) {
+            byte[] file = mockMvc.perform(get("/verifications/documents/{id}/file", documentId))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Content-Type", "image/png"))
+                    .andReturn().getResponse().getContentAsByteArray();
+            assertTrue(file.length > 0);
+
+            JsonNode details = json(mockMvc.perform(get("/verifications/admin/documents/{id}/review-details", documentId))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            assertEquals("/verifications/documents/" + documentId + "/file", details.get("fileUrl").asText());
+
+            mockMvc.perform(post("/verifications/documents/{id}/review-decision", documentId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"decision\":\"VERIFIED\"}"))
+                    .andExpect(status().isBadRequest());
+
+            JsonNode decided = json(mockMvc.perform(post("/verifications/documents/{id}/review-decision", documentId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"decision\":\"VERIFIED\",\"reviewedBy\":\"reviewer@example.com\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            assertEquals("VERIFIED", decided.get("status").asText());
+            assertEquals("reviewer@example.com", decided.get("reviewedBy").asText());
+        }
+
+        JsonNode application = json(mockMvc.perform(get("/verifications/{id}", applicationId))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals("VERIFIED", application.get("status").asText());
     }
 
     @Test

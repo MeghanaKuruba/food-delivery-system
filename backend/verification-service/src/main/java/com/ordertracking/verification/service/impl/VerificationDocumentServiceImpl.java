@@ -1,5 +1,6 @@
 package com.ordertracking.verification.service.impl;
 
+import com.ordertracking.verification.dto.DocumentFile;
 import com.ordertracking.verification.dto.SubmitVerificationDocumentRequest;
 import com.ordertracking.verification.dto.VerificationDocumentResponse;
 import com.ordertracking.verification.entity.*;
@@ -18,6 +19,7 @@ import com.ordertracking.verification.service.storage.DocumentFileValidationServ
 import com.ordertracking.verification.service.storage.DocumentStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -370,6 +372,34 @@ public class VerificationDocumentServiceImpl implements VerificationDocumentServ
 
             throw exception;
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DocumentFile getDocumentFile(String documentId) {
+
+        VerificationDocument document = documentRepository.findById(documentId)
+                .orElseThrow(() -> new VerificationDocumentNotFoundException(
+                        "Verification document not found."
+                ));
+
+        String storageReference = document.getDocumentUrl();
+        String extension = storageReference == null || !storageReference.contains(".")
+                ? ""
+                : storageReference.substring(storageReference.lastIndexOf('.')).toLowerCase();
+
+        MediaType contentType = switch (extension) {
+            case ".png" -> MediaType.IMAGE_PNG;
+            case ".jpg", ".jpeg" -> MediaType.IMAGE_JPEG;
+            case ".pdf" -> MediaType.APPLICATION_PDF;
+            default -> MediaType.APPLICATION_OCTET_STREAM;
+        };
+
+        return new DocumentFile(
+                documentStorageService.load(storageReference),
+                contentType,
+                documentId + extension
+        );
     }
 
     /**

@@ -106,11 +106,13 @@ class ManualPanReviewDecisionTest {
         VerificationDocumentResponse result = service.resolveManualReview(
                 document.getDocumentId(),
                 DocumentStatus.REJECTED,
-                "Name mismatch confirmed by reviewer"
+                "Name mismatch confirmed by reviewer",
+                "reviewer@example.com"
         );
 
         assertEquals(DocumentStatus.REJECTED, result.getStatus());
         assertEquals(DocumentStatus.REJECTED, document.getStatus());
+        assertEquals("reviewer@example.com", document.getReviewedBy());
         verify(statusTransitionService).transition(document, DocumentStatus.REJECTED);
         verify(applicationStatusService).refreshStatus(9L);
     }
@@ -139,7 +141,7 @@ class ManualPanReviewDecisionTest {
         when(drivingLicenseVerificationRecordRepository.findById(document.getDocumentId()))
                 .thenReturn(Optional.of(record));
 
-        service.resolveManualReview(document.getDocumentId(), DocumentStatus.VERIFIED, null);
+        service.resolveManualReview(document.getDocumentId(), DocumentStatus.VERIFIED, null, "reviewer@example.com");
 
         assertEquals(DocumentStatus.VERIFIED, record.getDecision());
         assertFalse(record.isRegistryMatched());
@@ -157,7 +159,8 @@ class ManualPanReviewDecisionTest {
         assertThrows(IllegalArgumentException.class, () -> service.resolveManualReview(
                 document.getDocumentId(),
                 DocumentStatus.REJECTED,
-                " "
+                " ",
+                "reviewer@example.com"
         ));
     }
 }
