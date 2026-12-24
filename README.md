@@ -479,6 +479,19 @@ sequenceDiagram
 - **Re-upload** takes only the new file. Its details are read from the image by OCR, never typed in, and the document is verified on the next Submit.
 - `POST /verifications/documents/{id}/verify` is only a manual retry, for a document stuck in `UNDER_REVIEW`.
 
+**Manual review (KYC reviewer):** documents the system can't decide on its own (OCR failed, a field couldn't be read, no registry record, or a mismatch) go to `MANUAL_REVIEW`. An internal reviewer with the `ADMIN` role resolves them:
+
+| Step | Endpoint |
+|---|---|
+| See what's waiting (oldest first, includes documents stuck in `UNDER_REVIEW`) | `GET /verifications/admin/review-queue?documentType=&page=&size=` |
+| Open the uploaded image/PDF | `GET /verifications/documents/{id}/file` |
+| Compare OCR-extracted values with the registry record, field by field | `GET /verifications/admin/documents/{id}/review-details` |
+| Decide: `VERIFIED`, `REUPLOAD_REQUIRED` or `REJECTED` (reason required unless approving) | `POST /verifications/documents/{id}/review-decision` with `{"decision", "reason", "reviewedBy"}` |
+
+A demo **review console** is served at `http://localhost:8088/review.html`. It shows the queue on the left and, for the selected document, the image next to an extracted-vs-registry table, with Approve / Ask for re-upload / Reject buttons. Who reviewed and when is stored on the document (`reviewedBy`, `reviewedAt`).
+
+> These review endpoints are not protected yet. Restricting them to the `ADMIN` JWT is planned together with the API gateway.
+
 ```mermaid
 flowchart TD
     S[Document UNDER_REVIEW] --> OCR{OCR succeeded?}
@@ -693,7 +706,18 @@ geoapify:
   api-key: <your-geoapify-api-key>
 ```
 
-Both services run with `spring.profiles.active: local`, so these files are picked up automatically. Never commit real keys.
+And the platform admin (KYC reviewer) in `backend/auth-service/src/main/resources/application-local.yaml` (also git-ignored). Auth Service creates this `ADMIN` user at startup if it doesn't exist yet. No public endpoint can create an admin:
+
+```yaml
+admin:
+  bootstrap:
+    email: admin@example.com
+    password: <strong-password>   # 8+ chars, upper + lower case, digit, special character
+```
+
+(Or set the environment variables `ADMIN_EMAIL` / `ADMIN_PASSWORD`.)
+
+All three services run with `spring.profiles.active: local`, so these files are picked up automatically. Never commit real keys.
 
 ### Step 5 - Start the OCR service (needed for verification)
 
@@ -851,6 +875,7 @@ curl -X POST localhost:8088/verifications/mock-registry/driving-license -H "Cont
 | Health | `http://localhost:<port>/actuator/health` (services with actuator) |
 | OCR service docs | `http://localhost:8089/docs` (FastAPI) |
 | Payment test page | `http://localhost:8083/payment.html` |
+| KYC review console (demo) | `http://localhost:8088/review.html` |
 | Tracking test page | `frontend/tracking-test.html` |
 | WebSocket endpoint | `http://localhost:8085/tracking-websocket` (SockJS), topic `/topic/orders/{orderId}` |
 
@@ -893,7 +918,7 @@ cd backend\<service-name>
 
 This is a learning project under active development. Known gaps:
 
-- No API gateway yet. Only Auth Service enforces JWT, and the other services are open for local testing.
+- No API gateway yet. Only Auth Service enforces JWT, and the other services are open for local testing. This includes the KYC review endpoints and review console, which should be limited to `ADMIN` users.
 - In-memory H2 databases, so data is reset on restart.
 - Service URLs are hard-coded to `localhost` (no service discovery or config server).
 - Kafka consumers do not use dead-letter topics yet.

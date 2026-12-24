@@ -52,6 +52,8 @@ public class VerificationMapper {
                 .rejectionReason(document.getRejectionReason())
                 .uploadedAt(document.getUploadedAt())
                 .verifiedAt(document.getVerifiedAt())
+                .reviewedBy(document.getReviewedBy())
+                .reviewedAt(document.getReviewedAt())
                 .extractedData(extractedData)
                 .build();
     }

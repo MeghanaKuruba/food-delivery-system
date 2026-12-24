@@ -177,7 +177,8 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
         public VerificationDocumentResponse resolveManualReview(
                         String documentId,
                         DocumentStatus decision,
-                        String reason) {
+                        String reason,
+                        String reviewedBy) {
 
                 VerificationDocument document = documentRepository.findById(documentId)
                                 .orElseThrow(() -> new VerificationDocumentNotFoundException(
@@ -203,6 +204,8 @@ public class VerificationDocumentVerificationServiceImpl implements Verification
                 documentStatusTransitionService.transition(document, decision);
                 document.setRejectionReason(decision == DocumentStatus.VERIFIED ? null : reason.trim());
                 document.setVerifiedAt(decision == DocumentStatus.VERIFIED ? LocalDateTime.now() : null);
+                document.setReviewedBy(reviewedBy == null ? null : reviewedBy.trim());
+                document.setReviewedAt(LocalDateTime.now());
 
                 VerificationDocument saved = documentRepository.save(document);
                 panVerificationRecordRepository.findById(documentId).ifPresent(record -> {

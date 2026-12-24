@@ -7,5 +7,5 @@ public interface VerificationDocumentVerificationService {
 
     VerificationDocumentResponse verifyDocument(String documentId);
 
-    VerificationDocumentResponse resolveManualReview(String documentId, DocumentStatus decision, String reason);
+    VerificationDocumentResponse resolveManualReview(String documentId, DocumentStatus decision, String reason, String reviewedBy);
 }

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>KYC Review Console (demo)</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Arial, sans-serif; background: #f4f5f7; color: #222; }
+        header { background: #283593; color: #fff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
+        header h1 { margin: 0; font-size: 18px; }
+        header .warning { font-size: 12px; background: #ffb300; color: #000; padding: 4px 8px; border-radius: 4px; }
+        main { display: flex; gap: 16px; padding: 16px; height: calc(100vh - 52px); }
+        .panel { background: #fff; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.15); padding: 12px; overflow: auto; }
+        #queuePanel { width: 380px; flex-shrink: 0; }
+        #detailsPanel { flex: 1; }
+        .toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
+        select, input, textarea, button { font: inherit; padding: 6px 8px; }
+        button { cursor: pointer; border: none; border-radius: 4px; background: #3949ab; color: #fff; }
+        button.secondary { background: #757575; }
+        button.approve { background: #2e7d32; }
+        button.reupload { background: #ef6c00; }
+        button.reject { background: #c62828; }
+        .item { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-bottom: 8px; cursor: pointer; }
+        .item:hover, .item.selected { border-color: #3949ab; background: #e8eaf6; }
+        .item .title { font-weight: bold; }
+        .item .meta { font-size: 12px; color: #555; margin-top: 4px; }
+        .badge { display: inline-block; font-size: 11px; padding: 2px 6px; border-radius: 10px; background: #ffe0b2; }
+        .badge.stuck { background: #ffcdd2; }
+        .details-grid { display: flex; gap: 16px; align-items: flex-start; }
+        .image-box { width: 45%; min-width: 280px; }
+        .image-box img { width: 100%; border: 1px solid #ccc; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 14px; }
+        th, td { border: 1px solid #ddd; padding: 6px; text-align: left; vertical-align: top; }
+        th { background: #f0f0f0; }
+        td.match-true { background: #e8f5e9; }
+        td.match-false { background: #ffebee; }
+        .reason { background: #fff8e1; border-left: 4px solid #ffb300; padding: 8px; margin: 10px 0; }
+        .decision { margin-top: 16px; border-top: 1px solid #ddd; padding-top: 12px; }
+        .decision textarea { width: 100%; height: 60px; }
+        .decision .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        #message { margin-top: 10px; font-weight: bold; }
+        .empty { color: #777; text-align: center; margin-top: 40px; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>KYC Review Console</h1>
+    <span class="warning">Demo page - no login yet (admin JWT to be added)</span>
+</header>
+<main>
+    <section class="panel" id="queuePanel">
+        <div class="toolbar">
+            <select id="typeFilter">
+                <option value="">All document types</option>
+                <option>PAN</option>
+                <option>GST</option>
+                <option>FSSAI</option>
+                <option>DRIVING_LICENSE</option>
+                <option>VEHICLE_RC</option>
+                <option>VEHICLE_INSURANCE</option>
+            </select>
+            <button onclick="loadQueue()">Refresh</button>
+        </div>
+        <div id="queueSummary"></div>
+        <div id="queue"></div>
+    </section>
+
+    <section class="panel" id="detailsPanel">
+        <div id="details"><p class="empty">Select a document from the queue.</p></div>
+    </section>
+</main>
+
+<script>
+    const API = '/verifications';
+    let selectedId = null;
+
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    }
+
+    async function request(url, options) {
+        const response = await fetch(url, options);
+        const body = await response.text();
+        const data = body ? JSON.parse(body) : null;
+        if (!response.ok) {
+            throw new Error((data && (data.message || data.error)) || ('HTTP ' + response.status));
+        }
+        return data;
+    }
+
+    async function loadQueue() {
+        const type = document.getElementById('typeFilter').value;
+        const url = API + '/admin/review-queue?size=50' + (type ? '&documentType=' + type : '');
+        const queue = document.getElementById('queue');
+        try {
+            const page = await request(url);
+            document.getElementById('queueSummary').innerHTML =
+                '<p><b>' + page.totalItems + '</b> document(s) waiting for review</p>';
+            if (page.items.length === 0) {
+                queue.innerHTML = '<p class="empty">Nothing to review.</p>';
+                return;
+            }
+            queue.innerHTML = page.items.map(item => `
+                <div class="item ${item.documentId === selectedId ? 'selected' : ''}" onclick="loadDetails('${escapeHtml(item.documentId)}')">
+                    <div class="title">${escapeHtml(item.documentType)} &middot; ${escapeHtml(item.documentId)}</div>
+                    <div class="meta">
+                        <span class="badge ${item.stuck ? 'stuck' : ''}">${item.stuck ? 'STUCK - UNDER_REVIEW' : 'MANUAL_REVIEW'}</span>
+                        ${escapeHtml(item.applicantType)} &middot; app ${escapeHtml(item.applicationReferenceId)}
+                        &middot; waiting ${item.waitingMinutes} min
+                    </div>
+                    <div class="meta">${escapeHtml(item.reason)}</div>
+                </div>`).join('');
+        } catch (error) {
+            queue.innerHTML = '<p class="empty">Could not load queue: ' + escapeHtml(error.message) + '</p>';
+        }
+    }
+
+    async function loadDetails(documentId) {
+        selectedId = documentId;
+        loadQueue();
+        const details = document.getElementById('details');
+        details.innerHTML = '<p class="empty">Loading...</p>';
+        try {
+            const d = await request(API + '/admin/documents/' + encodeURIComponent(documentId) + '/review-details');
+            const doc = d.document;
+            const isStuck = doc.status === 'UNDER_REVIEW';
+            const isPdf = (doc.documentUrl || '').toLowerCase().endsWith('.pdf');
+            const rows = d.comparison.map(c => `
+                <tr>
+                    <td>${escapeHtml(c.field)}</td>
+                    <td class="match-${c.match}">${escapeHtml(c.extractedValue)}</td>
+                    <td class="match-${c.match}">${escapeHtml(c.registryValue)}</td>
+                    <td>${c.match === true ? 'Match' : c.match === false ? 'Mismatch' : '-'}</td>
+                </tr>`).join('');
+
+            details.innerHTML = `
+                <h2>${escapeHtml(doc.documentType)} &middot; ${escapeHtml(doc.documentId)}</h2>
+                <p>Status: <b>${escapeHtml(doc.status)}</b> &middot; Applicant: ${escapeHtml(d.applicantType)}
+                   (user ${escapeHtml(d.authUserId)}) &middot; Application: ${escapeHtml(d.applicationReferenceId)}</p>
+                <div class="reason"><b>Why it needs review:</b> ${escapeHtml(doc.rejectionReason || 'Background verification has not finished.')}</div>
+                <div class="details-grid">
+                    <div class="image-box">
+                        <h3>Uploaded document</h3>
+                        ${isPdf
+                            ? `<a href="${d.fileUrl}" target="_blank">Open PDF</a>`
+                            : `<a href="${d.fileUrl}" target="_blank"><img src="${d.fileUrl}" alt="Uploaded document"></a>`}
+                    </div>
+                    <div style="flex:1">
+                        <h3>Extracted (OCR) vs mock registry</h3>
+                        <p>${d.registryRecordFound
+                            ? 'Registry record found' + (d.registryRecord && d.registryRecord.active === false ? ' (<b>INACTIVE</b>)' : '') + '.'
+                            : '<b>No registry record found</b> for the extracted document number.'}</p>
+                        <table>
+                            <tr><th>Field</th><th>Extracted</th><th>Registry</th><th>Result</th></tr>
+                            ${rows || '<tr><td colspan="4">No extracted data.</td></tr>'}
+                        </table>
+                    </div>
+                </div>
+                <div class="decision">
+                    ${isStuck ? `
+                        <p>This document's background verification did not finish.</p>
+                        <button onclick="retryVerification('${escapeHtml(doc.documentId)}')">Retry verification</button>
+                    ` : `
+                        <h3>Decision</h3>
+                        <input id="reviewer" placeholder="Your name / email (reviewer)" style="width:300px">
+                        <textarea id="reason" placeholder="Reason (required for re-upload or reject)"></textarea>
+                        <div class="row">
+                            <button class="approve" onclick="decide('${escapeHtml(doc.documentId)}', 'VERIFIED')">Approve</button>
+                            <button class="reupload" onclick="decide('${escapeHtml(doc.documentId)}', 'REUPLOAD_REQUIRED')">Ask for re-upload</button>
+                            <button class="reject" onclick="decide('${escapeHtml(doc.documentId)}', 'REJECTED')">Reject</button>
+                        </div>
+                    `}
+                    <div id="message"></div>
+                </div>`;
+            const savedReviewer = localStorage.getItem('reviewer');
+            if (savedReviewer && document.getElementById('reviewer')) {
+                document.getElementById('reviewer').value = savedReviewer;
+            }
+        } catch (error) {
+            details.innerHTML = '<p class="empty">Could not load document: ' + escapeHtml(error.message) + '</p>';
+        }
+    }
+
+    async function decide(documentId, decision) {
+        const reviewedBy = document.getElementById('reviewer').value.trim();
+        const reason = document.getElementById('reason').value.trim();
+        const message = document.getElementById('message');
+        if (!reviewedBy) {
+            message.textContent = 'Enter your name / email as reviewer.';
+            return;
+        }
+        localStorage.setItem('reviewer', reviewedBy);
+        try {
+            const result = await request(API + '/documents/' + encodeURIComponent(documentId) + '/review-decision', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({decision, reason: reason || null, reviewedBy})
+            });
+            message.textContent = 'Saved. Document is now ' + result.status + '.';
+            selectedId = null;
+            loadQueue();
+        } catch (error) {
+            message.textContent = 'Error: ' + error.message;
+        }
+    }
+
+    async function retryVerification(documentId) {
+        const message = document.getElementById('message');
+        message.textContent = 'Verifying...';
+        try {
+            const result = await request(API + '/documents/' + encodeURIComponent(documentId) + '/verify', {method: 'POST'});
+            message.textContent = 'Done. Document is now ' + result.status + '.';
+            loadQueue();
+            loadDetails(documentId);
+        } catch (error) {
+            message.textContent = 'Error: ' + error.message;
+        }
+    }
+
+    document.getElementById('typeFilter').addEventListener('change', loadQueue);
+    loadQueue();
+    setInterval(loadQueue, 15000);
+</script>
+</body>
+</html>

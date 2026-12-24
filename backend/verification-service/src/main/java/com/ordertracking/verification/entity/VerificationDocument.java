@@ -68,8 +68,23 @@ public class VerificationDocument {
 
     private LocalDateTime verifiedAt;
 
+    /**
+     * Last time the status changed. Used to order the manual review queue
+     * and to detect documents stuck in UNDER_REVIEW.
+     */
+    private LocalDateTime statusChangedAt;
+
+    /**
+     * Reviewer who resolved the manual review (will come from the admin JWT later).
+     */
+    @Column(length = 100)
+    private String reviewedBy;
+
+    private LocalDateTime reviewedAt;
+
     @PrePersist
     protected void onCreate() {
         uploadedAt = LocalDateTime.now();
+        statusChangedAt = uploadedAt;
     }
 }
